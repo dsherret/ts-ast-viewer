@@ -1,4 +1,4 @@
-import { instance as vizJsInstance, type Viz } from "@viz-js/viz";
+import type { Viz } from "@viz-js/viz";
 import React from "react";
 
 import { useAppContext } from "../AppContext.js";
@@ -36,10 +36,15 @@ interface DotVizProps {
 
 function DotViz({ dot }: DotVizProps) {
   const ref = React.useRef<HTMLDivElement>(null);
-  const [vizJs, setVizJs] = React.useState<Viz | null>(null);
+  const failedDotRef = React.useRef<string | undefined>(undefined);
+  const [vizJs, setVizJs] = React.useState<Viz | null>(cachedViz ?? null);
+
   React.useEffect(() => {
+    if (vizJs != null) {
+      return;
+    }
     let cancelled = false;
-    vizJsInstance().then((instance) => {
+    getVizInstance().then((instance) => {
       if (!cancelled) {
         setVizJs(instance);
       }
@@ -49,15 +54,64 @@ function DotViz({ dot }: DotVizProps) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [vizJs, dot]);
+
   React.useEffect(() => {
     const div = ref.current;
     if (!div || !vizJs) {
       return;
     }
-    div.innerHTML = "";
-    div.appendChild(vizJs.renderSVGElement(dot));
+    // don't re-run a graph that just failed on this mount
+    if (failedDotRef.current === dot) {
+      return;
+    }
+    failedDotRef.current = undefined;
+    // a prior render failure may have invalidated this cached wasm instance; reload before rendering the next graph
+    if (cachedViz !== vizJs) {
+      setVizJs(cachedViz ?? null);
+      return;
+    }
+    try {
+      div.replaceChildren(vizJs.renderSVGElement(dot));
+    } catch (err) {
+      console.error(err);
+      div.replaceChildren();
+      failedDotRef.current = dot;
+      invalidateVizInstance(vizJs);
+    }
   }, [dot, vizJs]);
 
   return <div className="flowNodeGraph" ref={ref} />;
+}
+
+let cachedViz: Viz | undefined;
+let vizPromise: Promise<Viz> | undefined;
+
+// dynamically imported so @viz-js/viz (graphviz wasm) stays out of the initial entry bundle,
+// and cached so switching nodes reuses a single compiled wasm instance
+function getVizInstance(): Promise<Viz> {
+  if (vizPromise == null) {
+    const promise = import("@viz-js/viz").then((m) => m.instance()).then((instance) => {
+      if (vizPromise === promise) {
+        cachedViz = instance;
+      }
+      return instance;
+    });
+    vizPromise = promise;
+    // don't cache a rejected load so a later render can retry
+    promise.catch(() => {
+      if (vizPromise === promise) {
+        vizPromise = undefined;
+      }
+    });
+  }
+  return vizPromise;
+}
+
+// drop a wedged emscripten wasm instance after a render error so subsequent graphs start fresh
+function invalidateVizInstance(instance: Viz) {
+  if (cachedViz === instance) {
+    cachedViz = undefined;
+    vizPromise = undefined;
+  }
 }
