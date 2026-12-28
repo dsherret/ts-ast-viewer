@@ -58,6 +58,12 @@ export function sortCompilerVersions(versions: CompilerVersionEntry[]): Compiler
     if (aSemver != null && bSemver != null) {
       return semver.compare(bSemver, aSemver);
     }
-    return b.version.localeCompare(a.version);
+    if (aSemver != null) {
+      return -1;
+    }
+    if (bSemver != null) {
+      return 1;
+    }
+    return a.version < b.version ? 1 : a.version > b.version ? -1 : 0;
   });
 }

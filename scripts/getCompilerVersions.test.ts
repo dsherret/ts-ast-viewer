@@ -28,3 +28,23 @@ Deno.test("sortCompilerVersions does not mutate the input array", () => {
   expect(input[0].version).toBe("5.8.0");
   expect(sorted[0].version).toBe("5.9.0");
 });
+
+Deno.test("sortCompilerVersions handles prereleases and mixed semver/non-semver deterministically", () => {
+  const input = [
+    { name: "a", version: "5.5.x" },
+    { name: "b", version: "6.0.0-beta" },
+    { name: "c", version: "5.10.0" },
+    { name: "d", version: "6.0.0" },
+    { name: "e", version: "5.9.3" },
+    { name: "f", version: "@next (6.1.0-dev)" },
+  ];
+
+  expect(sortCompilerVersions(input).map((v) => v.version)).toEqual([
+    "6.0.0",
+    "6.0.0-beta",
+    "5.10.0",
+    "5.9.3",
+    "5.5.x",
+    "@next (6.1.0-dev)",
+  ]);
+});
