@@ -117,8 +117,8 @@ function ResolvedCollections(
   props: NodeProps & { target: any; targetKind: "type" | "symbol" },
 ) {
   const { api, checker, target, targetKind, showInternals } = props;
-  // This component only mounts when its parent node is expanded, and memoizing by
-  // handle avoids re-querying the wasm checker on unrelated re-renders (ex. showInternals).
+  // this component only mounts when its parent node is expanded, and memoizing by
+  // handle avoids re-querying the wasm checker on unrelated re-renders (ex. showInternals)
   const resolved = useMemo<ResolvedCollection[]>(() => {
     const specs = targetKind === "type"
       ? getTypeCollectionSpecs(api, checker, target)

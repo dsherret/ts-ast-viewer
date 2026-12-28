@@ -56,7 +56,7 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   // tracks whether the resident tsgo wasm session is live, so it can be freed on switch-away
   const tsgoActiveRef = useRef(false);
 
-  const value = useMemo(() => ({ state, dispatch }), [state]);
+  const value = useMemo(() => ({ state, dispatch }), [state, dispatch]);
 
   useEffect(() => {
     const abortController = new AbortController();

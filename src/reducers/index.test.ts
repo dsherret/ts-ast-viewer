@@ -44,6 +44,20 @@ Deno.test("appReducer preserves files object identity when switching to an exist
   expect(switched.files).toBe(state.files);
 });
 
+Deno.test("appReducer returns the same state when re-selecting the already selected node", () => {
+  const state = createBaseState();
+  const node = {} as never;
+  state.compiler = {
+    packageName: compilerVersionCollection[0].packageName,
+    api: {} as never,
+    sourceFile: node,
+    selectedNode: node,
+    bindingTools: () => ({} as never),
+  };
+
+  expect(appReducer(state, { type: "SET_SELECTED_NODE", node })).toBe(state);
+});
+
 Deno.test("appReducer ignores rename and delete for missing files and unsafe names", () => {
   const state = createBaseState();
   expect(appReducer(state, { type: "RENAME_FILE", file: "/missing.ts", newFile: "/new.ts" })).toBe(state);

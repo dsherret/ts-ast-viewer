@@ -36,20 +36,22 @@ export function App() {
     (node: Node) => dispatch({ type: "SET_SELECTED_NODE", node }),
     [dispatch],
   );
+  const sourceFile = compiler?.sourceFile;
+  const compilerApi = compiler?.api;
   const handleCodeClick = useCallback(
     (range: [number, number]) => {
-      if (compiler == null) {
+      if (sourceFile == null || compilerApi == null) {
         return;
       }
       const descendant = getDescendantAtRange(
         state.options.treeMode,
-        compiler.sourceFile,
+        sourceFile,
         range,
-        compiler.api,
+        compilerApi,
       );
       dispatch({ type: "SET_SELECTED_NODE", node: descendant });
     },
-    [compiler, state.options.treeMode, dispatch],
+    [sourceFile, compilerApi, state.options.treeMode, dispatch],
   );
 
   const codeHighlightRange = useMemo(() => {

@@ -43,7 +43,6 @@ export interface CodeEditorState {
 }
 
 export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState> {
-  private readonly outerContainerRef = React.createRef<HTMLDivElement>();
   private readonly monacoContainerRef = React.createRef<HTMLDivElement>();
   /** Model path used when the editor isn't showing a project file (ex. the factory code pane). */
   private readonly standalonePath = `inmemory://standalone/${nextStandaloneId++}.ts`;
@@ -69,7 +68,7 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
 
   override render() {
     return (
-      <div id={this.props.id} ref={this.outerContainerRef} className={getClassNames(this.props.showInfo)}>
+      <div id={this.props.id} className={getClassNames(this.props.showInfo)}>
         <div className="editorContainer">
           <div className="monacoContainer" ref={this.monacoContainerRef} />
           {this.state.loadState !== "loaded" && (
@@ -206,13 +205,12 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
       }
     }));
 
-    const outerContainer = this.outerContainerRef.current;
-    if (outerContainer != null && typeof ResizeObserver !== "undefined") {
-      let lastHeight = outerContainer.offsetHeight;
-      let lastWidth = outerContainer.offsetWidth;
+    if (typeof ResizeObserver !== "undefined") {
+      let lastHeight = container.offsetHeight;
+      let lastWidth = container.offsetWidth;
       const resizeObserver = new ResizeObserver(() => {
-        const width = outerContainer.offsetWidth;
-        const height = outerContainer.offsetHeight;
+        const width = container.offsetWidth;
+        const height = container.offsetHeight;
         if (lastHeight === height && lastWidth === width) {
           return;
         }
@@ -221,7 +219,7 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
         lastWidth = width;
         editor.layout();
       });
-      resizeObserver.observe(outerContainer);
+      resizeObserver.observe(container);
       this.disposables.push({ dispose: () => resizeObserver.disconnect() });
     }
 
