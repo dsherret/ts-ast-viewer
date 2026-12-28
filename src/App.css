@@ -444,7 +444,7 @@ a[target="_blank"]::after {
   margin: 0 3px 0 5px;
 }
 
-.App[data-theme="dark"] a[target="_blank"]::after {
+#App[data-theme="dark"] a[target="_blank"]::after {
   filter: brightness(0) invert(1);
 }
 

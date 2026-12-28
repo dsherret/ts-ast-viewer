@@ -122,8 +122,22 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
       editor.updateOptions(getEditorOptions(this.props));
     }
 
-    this.syncModels();
-    this.updateHighlight();
+    if (
+      prevProps.files !== this.props.files ||
+      prevProps.filePath !== this.props.filePath ||
+      prevProps.text !== this.props.text
+    ) {
+      this.syncModels();
+    }
+    const highlightChanged = prevProps.highlight?.start !== this.props.highlight?.start ||
+      prevProps.highlight?.end !== this.props.highlight?.end ||
+      prevProps.filePath !== this.props.filePath;
+    if (prevProps.text !== this.props.text) {
+      this.syncLineAndColumnComputer();
+    }
+    if (highlightChanged || (this.props.highlight != null && prevProps.text !== this.props.text)) {
+      this.updateHighlight(highlightChanged);
+    }
   }
 
   override componentWillUnmount() {
@@ -155,9 +169,6 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
       theme: getMonacoTheme(this.props.theme),
     });
     this.editor = editor;
-
-    // use lf newlines
-    editor.getModel()?.setEOL(monaco.editor.EndOfLineSequence.LF);
 
     this.disposables.push(editor.onDidChangeModelContent(() => {
       if (this.applyingExternalEdit) {
@@ -250,16 +261,10 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
       }
     }
 
-    for (const [filePath, model] of [...this.models]) {
-      if (!(filePath in files)) {
-        model.dispose();
-        this.models.delete(filePath);
-        this.viewStates.delete(filePath);
-      }
-    }
-
     if (path !== this.currentPath) {
-      if (this.currentPath != null) {
+      // clear decorations on the outgoing model before detaching it
+      this.deltaDecorations = editor.deltaDecorations(this.deltaDecorations, []);
+      if (this.currentPath != null && Object.hasOwn(files, this.currentPath)) {
         const viewState = editor.saveViewState();
         if (viewState != null) {
           this.viewStates.set(this.currentPath, viewState);
@@ -271,6 +276,14 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
         editor.restoreViewState(viewState);
       }
       this.currentPath = path;
+    }
+
+    for (const [filePath, model] of [...this.models]) {
+      if (!Object.hasOwn(files, filePath)) {
+        model.dispose();
+        this.models.delete(filePath);
+        this.viewStates.delete(filePath);
+      }
     }
 
     this.syncModelsWithLanguageService();
@@ -329,14 +342,18 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
 
   private deltaDecorations: string[] = [];
   private lineAndColumnComputer = new LineAndColumnComputer("");
-  private updateHighlight() {
+  private syncLineAndColumnComputer() {
+    if (this.lineAndColumnComputer.text !== this.props.text) {
+      this.lineAndColumnComputer = new LineAndColumnComputer(this.props.text);
+    }
+  }
+
+  private updateHighlight(reveal = true) {
     if (this.editor == null) {
       return;
     }
 
-    if (this.lineAndColumnComputer.text !== this.props.text) {
-      this.lineAndColumnComputer = new LineAndColumnComputer(this.props.text);
-    }
+    this.syncLineAndColumnComputer();
 
     const { highlight } = this.props;
     const lineAndColumnComputer = this.lineAndColumnComputer;
@@ -350,7 +367,7 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
       }],
     );
 
-    if (range) {
+    if (range && reveal) {
       try {
         this.editor.revealRangeInCenterIfOutsideViewport(range);
       } catch {
@@ -380,13 +397,23 @@ let nextStandaloneId = 1;
 let monacoPromise: Promise<Monaco> | undefined;
 
 function loadMonaco() {
-  return monacoPromise ??= (async () => {
-    const { setUpMonacoEnvironment } = await import("./monacoEnvironment.js");
-    setUpMonacoEnvironment(); // must happen before monaco creates any worker
-    const monaco = await import("monaco-editor");
-    configureTypeScriptDefaults(monaco);
-    return monaco;
-  })();
+  if (monacoPromise == null) {
+    const promise = (async () => {
+      const { setUpMonacoEnvironment } = await import("./monacoEnvironment.js");
+      setUpMonacoEnvironment(); // must happen before monaco creates any worker
+      const monaco = await import("monaco-editor");
+      configureTypeScriptDefaults(monaco);
+      return monaco;
+    })();
+    monacoPromise = promise;
+    // don't cache a rejected load so a later mount can retry
+    promise.catch(() => {
+      if (monacoPromise === promise) {
+        monacoPromise = undefined;
+      }
+    });
+  }
+  return monacoPromise;
 }
 
 function configureTypeScriptDefaults(monaco: Monaco) {

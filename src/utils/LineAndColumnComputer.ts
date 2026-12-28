@@ -42,6 +42,6 @@ export class LineAndColumnComputer {
       const lastLineInfo = this.lineInfos[this.lineInfos.length - 1];
       return lastLineInfo.pos + lastLineInfo.length;
     }
-    return lineInfo.pos + Math.min(lineInfo.length, column - 1);
+    return lineInfo.pos + Math.min(lineInfo.length, Math.max(0, column - 1));
   }
 }

@@ -76,4 +76,8 @@ Deno.test("LineAndColumnComputer#getPosFromLineAndColumn", async (t) => {
   await t.step("should get when specifying a line number beyond the max", () => {
     doTest("test\nother", 5, 2, 10);
   });
+
+  await t.step("should clamp when column is below 1", () => {
+    doTest("test\nother", 2, 0, 5);
+  });
 });
