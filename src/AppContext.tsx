@@ -1,4 +1,4 @@
-import React, { useEffect, useReducer, useRef } from "react";
+import React, { useEffect, useMemo, useReducer, useRef } from "react";
 import * as actions from "./actions/index.js";
 import {
   compilerVersionCollection,
@@ -56,7 +56,7 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   // tracks whether the resident tsgo wasm session is live, so it can be freed on switch-away
   const tsgoActiveRef = useRef(false);
 
-  const value = { state, dispatch };
+  const value = useMemo(() => ({ state, dispatch }), [state, dispatch]);
 
   useEffect(() => {
     const abortController = new AbortController();

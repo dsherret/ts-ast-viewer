@@ -43,7 +43,6 @@ export interface CodeEditorState {
 }
 
 export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState> {
-  private readonly outerContainerRef = React.createRef<HTMLDivElement>();
   private readonly monacoContainerRef = React.createRef<HTMLDivElement>();
   /** Model path used when the editor isn't showing a project file (ex. the factory code pane). */
   private readonly standalonePath = `inmemory://standalone/${nextStandaloneId++}.ts`;
@@ -69,7 +68,7 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
 
   override render() {
     return (
-      <div id={this.props.id} ref={this.outerContainerRef} className={getClassNames(this.props.showInfo)}>
+      <div id={this.props.id} className={getClassNames(this.props.showInfo)}>
         <div className="editorContainer">
           <div className="monacoContainer" ref={this.monacoContainerRef} />
           {this.state.loadState !== "loaded" && (
@@ -206,27 +205,23 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
       }
     }));
 
-    // manually refresh the layout of the editor (lightweight compared to monaco editor)
-    let lastHeight = 0;
-    let lastWidth = 0;
-    const intervalId = setInterval(() => {
-      const containerElement = this.outerContainerRef.current;
-      if (containerElement == null) {
-        return;
-      }
+    if (typeof ResizeObserver !== "undefined") {
+      let lastHeight = container.offsetHeight;
+      let lastWidth = container.offsetWidth;
+      const resizeObserver = new ResizeObserver(() => {
+        const width = container.offsetWidth;
+        const height = container.offsetHeight;
+        if (lastHeight === height && lastWidth === width) {
+          return;
+        }
 
-      const width = containerElement.offsetWidth;
-      const height = containerElement.offsetHeight;
-      if (lastHeight === height && lastWidth === width) {
-        return;
-      }
-
-      editor.layout();
-
-      lastHeight = height;
-      lastWidth = width;
-    }, 500);
-    this.disposables.push({ dispose: () => clearInterval(intervalId) });
+        lastHeight = height;
+        lastWidth = width;
+        editor.layout();
+      });
+      resizeObserver.observe(container);
+      this.disposables.push({ dispose: () => resizeObserver.disconnect() });
+    }
 
     this.syncModels();
     this.updateHighlight();

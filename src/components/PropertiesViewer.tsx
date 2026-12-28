@@ -1,5 +1,5 @@
 import CircularJson from "circular-json";
-import { type JSX, useEffect, useState } from "react";
+import { type JSX, memo, useEffect, useState } from "react";
 import {
   type CommentRange,
   type CompilerApi,
@@ -43,7 +43,7 @@ export interface PropertiesViewerProps {
   showInternals: boolean;
 }
 
-export function PropertiesViewer(props: PropertiesViewerProps) {
+export const PropertiesViewer = memo(function PropertiesViewer(props: PropertiesViewerProps) {
   const [publicApiInfo, setPublicApiInfo] = useState<PublicApiInfo | false | undefined>(undefined);
 
   useEffect(() => {
@@ -106,7 +106,7 @@ export function PropertiesViewer(props: PropertiesViewerProps) {
       </div>
     </div>
   );
-}
+});
 
 interface Context {
   api: CompilerApi;

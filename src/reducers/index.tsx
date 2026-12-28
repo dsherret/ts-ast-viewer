@@ -12,7 +12,7 @@ export function appReducer(
 ): StoreState & { editorTheme: CodeEditorTheme } {
   switch (action.type) {
     case actionNames.SET_SELECTED_NODE: {
-      if (state.compiler == null) {
+      if (state.compiler == null || state.compiler.selectedNode === action.node) {
         return state;
       }
 

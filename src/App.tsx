@@ -1,15 +1,70 @@
 import { Allotment } from "allotment";
+import { useCallback, useMemo } from "react";
 import "./App.css";
 import "allotment/dist/style.css";
 import { useAppContext } from "./AppContext.js";
-import { getDescendantAtRange, getStartSafe } from "./compiler/index.js";
+import { getDescendantAtRange, getStartSafe, type Node } from "./compiler/index.js";
 import { isTsgo } from "./compiler/tsgo/tsgoVersion.js";
 import * as components from "./components/index.js";
-import { ApiLoadingState } from "./types/index.js";
+import { ApiLoadingState, type OptionsState } from "./types/index.js";
 
 export function App() {
   const { state, dispatch } = useAppContext();
   const compiler = state.compiler;
+
+  const handleOptionsChange = useCallback(
+    (options: Partial<OptionsState>) => dispatch({ type: "SET_OPTIONS", options }),
+    [dispatch],
+  );
+  const handleSelectFile = useCallback(
+    (file: string) => dispatch({ type: "SET_CURRENT_FILE", file }),
+    [dispatch],
+  );
+  const handleRenameFile = useCallback(
+    (file: string, newFile: string) => dispatch({ type: "RENAME_FILE", file, newFile }),
+    [dispatch],
+  );
+  const handleDeleteFile = useCallback(
+    (file: string) => dispatch({ type: "DELETE_FILE", file }),
+    [dispatch],
+  );
+  const handleCodeChange = useCallback(
+    (code: string) => dispatch({ type: "SET_CODE", code }),
+    [dispatch],
+  );
+  const handleSelectNode = useCallback(
+    (node: Node) => dispatch({ type: "SET_SELECTED_NODE", node }),
+    [dispatch],
+  );
+  const sourceFile = compiler?.sourceFile;
+  const compilerApi = compiler?.api;
+  const handleCodeClick = useCallback(
+    (range: [number, number]) => {
+      if (sourceFile == null || compilerApi == null) {
+        return;
+      }
+      const descendant = getDescendantAtRange(
+        state.options.treeMode,
+        sourceFile,
+        range,
+        compilerApi,
+      );
+      dispatch({ type: "SET_SELECTED_NODE", node: descendant });
+    },
+    [sourceFile, compilerApi, state.options.treeMode, dispatch],
+  );
+
+  const codeHighlightRange = useMemo(() => {
+    if (compiler == null) {
+      return undefined;
+    }
+
+    const { selectedNode, sourceFile } = compiler;
+    return selectedNode === sourceFile ? undefined : {
+      start: getStartSafe(selectedNode, sourceFile),
+      end: selectedNode.end,
+    };
+  }, [compiler?.selectedNode, compiler?.sourceFile]);
 
   return (
     <div id="App" data-theme={state.editorTheme}>
@@ -18,11 +73,7 @@ export function App() {
         <components.Options
           api={compiler == null ? undefined : compiler.api}
           options={state.options}
-          onChange={(options) =>
-            dispatch({
-              type: "SET_OPTIONS",
-              options,
-            })}
+          onChange={handleOptionsChange}
         />
       </header>
       <div id="AppBody">
@@ -35,18 +86,6 @@ export function App() {
       </div>
     </div>
   );
-
-  function getCodeHighlightRange() {
-    if (compiler == null) {
-      return undefined;
-    }
-
-    const { selectedNode, sourceFile } = compiler;
-    return selectedNode === sourceFile ? undefined : {
-      start: getStartSafe(selectedNode, sourceFile),
-      end: selectedNode.end,
-    };
-  }
 
   function getCodeEditorArea() {
     // factory code generation isn't available for tsgo, so don't show the pane
@@ -86,10 +125,10 @@ export function App() {
         <components.FilesControl
           files={state.files}
           currentFile={state.currentFile}
-          onSelect={(file) => dispatch({ type: "SET_CURRENT_FILE", file })}
-          onAdd={(file) => dispatch({ type: "SET_CURRENT_FILE", file })}
-          onRename={(file, newFile) => dispatch({ type: "RENAME_FILE", file, newFile })}
-          onDelete={(file) => dispatch({ type: "DELETE_FILE", file })}
+          onSelect={handleSelectFile}
+          onAdd={handleSelectFile}
+          onRename={handleRenameFile}
+          onDelete={handleDeleteFile}
         />
       );
     }
@@ -98,24 +137,13 @@ export function App() {
       return (
         <components.CodeEditor
           id="codeEditor"
-          onChange={(code) => dispatch({ type: "SET_CODE", code })}
-          onClick={(range) => {
-            if (compiler == null) {
-              return;
-            }
-            const descendant = getDescendantAtRange(
-              state.options.treeMode,
-              compiler.sourceFile,
-              range,
-              compiler.api,
-            );
-            dispatch({ type: "SET_SELECTED_NODE", node: descendant });
-          }}
+          onChange={handleCodeChange}
+          onClick={handleCodeClick}
           theme={state.editorTheme}
           text={state.files[state.currentFile]}
           filePath={state.currentFile}
           files={state.files}
-          highlight={getCodeHighlightRange()}
+          highlight={codeHighlightRange}
           showInfo
           renderWhiteSpace
           editorDidMount={codeEditorDidMount}
@@ -139,7 +167,7 @@ export function App() {
               api={compiler.api}
               selectedNode={compiler.selectedNode}
               sourceFile={compiler.sourceFile}
-              onSelectNode={(node) => dispatch({ type: "SET_SELECTED_NODE", node })}
+              onSelectNode={handleSelectNode}
               mode={state.options.treeMode}
             />
           </components.ErrorBoundary>
@@ -159,9 +187,9 @@ export function App() {
       </Allotment>
     );
   }
+}
 
-  function codeEditorDidMount(editor: components.MonacoCodeEditor) {
-    // For some reason a slight delay is necessary here. Otherwise it won't let the user type.
-    setTimeout(() => editor.focus(), 100);
-  }
+function codeEditorDidMount(editor: components.MonacoCodeEditor) {
+  // For some reason a slight delay is necessary here. Otherwise it won't let the user type.
+  setTimeout(() => editor.focus(), 100);
 }

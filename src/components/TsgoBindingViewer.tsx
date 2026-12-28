@@ -4,7 +4,7 @@
 // objects with their own field shapes, which is why they get their own viewer. On expand,
 // a node's collections are evaluated and only the non-empty ones shown; recursion stays
 // bounded (nested collections wait for expand).
-import type { JSX } from "react";
+import { type JSX, memo, useMemo } from "react";
 import type { CompilerApi, Node } from "../compiler/index.js";
 import { enumUtils, getSyntaxKindName } from "../utils/index.js";
 import { LazyTreeView } from "./LazyTreeView.js";
@@ -27,10 +27,16 @@ export interface TsgoBindingViewerProps {
   showInternals: boolean;
 }
 
-export function TsgoBindingViewer(props: TsgoBindingViewerProps) {
+export const TsgoBindingViewer = memo(function TsgoBindingViewer(props: TsgoBindingViewerProps) {
   const { api, checker, node } = props;
-  const type = isSourceFile(api, node) ? undefined : callMethod(checker, "getTypeAtLocation", node);
-  const symbol = callMethod(checker, "getSymbolAtLocation", node);
+  const type = useMemo(
+    () => isSourceFile(api, node) ? undefined : callMethod(checker, "getTypeAtLocation", node),
+    [api, checker, node],
+  );
+  const symbol = useMemo(
+    () => callMethod(checker, "getSymbolAtLocation", node),
+    [checker, node],
+  );
   return (
     <>
       <h2>Type</h2>
@@ -43,7 +49,7 @@ export function TsgoBindingViewer(props: TsgoBindingViewerProps) {
       </div>
     </>
   );
-}
+});
 
 interface NodeProps {
   api: CompilerApi;
@@ -55,7 +61,7 @@ interface NodeProps {
 
 function TypeNode(props: NodeProps & { type: any }) {
   const { api, checker, type, showInternals } = props;
-  const label = callMethod(checker, "typeToString", type) ?? "Type";
+  const label = useMemo(() => callMethod(checker, "typeToString", type) ?? "Type", [checker, type]);
   return (
     <LazyTreeView
       nodeLabel={label}
@@ -63,7 +69,13 @@ function TypeNode(props: NodeProps & { type: any }) {
       getChildren={() => (
         <>
           {syncFields(api, type, "type", showInternals)}
-          <Collections collections={typeCollections(props, type)} />
+          <ResolvedCollections
+            api={api}
+            checker={checker}
+            target={type}
+            targetKind="type"
+            showInternals={showInternals}
+          />
         </>
       )}
     />
@@ -71,7 +83,7 @@ function TypeNode(props: NodeProps & { type: any }) {
 }
 
 function SymbolNode(props: NodeProps & { symbol: any }) {
-  const { api, symbol, showInternals } = props;
+  const { api, checker, symbol, showInternals } = props;
   return (
     <LazyTreeView
       nodeLabel={symbol.name || "Symbol"}
@@ -79,7 +91,13 @@ function SymbolNode(props: NodeProps & { symbol: any }) {
       getChildren={() => (
         <>
           {syncFields(api, symbol, "symbol", showInternals)}
-          <Collections collections={symbolCollections(props, symbol)} />
+          <ResolvedCollections
+            api={api}
+            checker={checker}
+            target={symbol}
+            targetKind="symbol"
+            showInternals={showInternals}
+          />
         </>
       )}
     />
@@ -88,42 +106,28 @@ function SymbolNode(props: NodeProps & { symbol: any }) {
 
 // --- collections ----------------------------------------------------------
 
-interface Collection {
+interface ResolvedCollection {
   label: string;
-  /** Read the collection; may be an object, array, Map, or undefined. */
-  load: () => any;
-  render: (item: any) => JSX.Element;
+  kind: BindingCollectionSpec["kind"];
+  items: any[];
 }
 
-function typeCollections(props: NodeProps, type: any): Collection[] {
-  return bindCollectionRenderers(props, getTypeCollectionSpecs(props.api, props.checker, type));
-}
+/** Evaluate every collection once per expanded handle, then show the non-empty ones. */
+function ResolvedCollections(
+  props: NodeProps & { target: any; targetKind: "type" | "symbol" },
+) {
+  const { api, checker, target, targetKind, showInternals } = props;
+  // this component only mounts when its parent node is expanded, and memoizing by
+  // handle avoids re-querying the wasm checker on unrelated re-renders (ex. showInternals)
+  const resolved = useMemo<ResolvedCollection[]>(() => {
+    const specs = targetKind === "type"
+      ? getTypeCollectionSpecs(api, checker, target)
+      : getSymbolCollectionSpecs(checker, target);
+    return specs
+      .map((spec) => ({ label: spec.label, kind: spec.kind, items: toItems(spec.load()) }))
+      .filter((r) => r.items.length > 0);
+  }, [api, checker, target, targetKind]);
 
-function symbolCollections(props: NodeProps, symbol: any): Collection[] {
-  return bindCollectionRenderers(props, getSymbolCollectionSpecs(props.checker, symbol));
-}
-
-function bindCollectionRenderers(props: NodeProps, specs: BindingCollectionSpec[]): Collection[] {
-  const renderers: Record<BindingCollectionSpec["kind"], (item: any) => JSX.Element> = {
-    type: (t) => <TypeNode {...props} type={t} open={false} />,
-    symbol: (s) => <SymbolNode {...props} symbol={s} open={false} />,
-    signature: renderSignature,
-    indexInfo: (info) => <ObjectFields api={props.api} obj={info} kind="type" showInternals={props.showInternals} />,
-  };
-  return specs.map((spec) => ({
-    label: spec.label,
-    load: spec.load,
-    render: renderers[spec.kind],
-  }));
-}
-
-/** Evaluate every collection (on expand), then show the non-empty ones. */
-function Collections(props: { collections: Collection[] }) {
-  // This component only mounts when its parent node is expanded, so the work is
-  // bounded to what the user actually opened.
-  const resolved = props.collections
-    .map((c) => ({ label: c.label, render: c.render, items: toItems(c.load()) }))
-    .filter((r) => r.items.length > 0);
   return (
     <>
       {resolved.map((r) => (
@@ -131,11 +135,36 @@ function Collections(props: { collections: Collection[] }) {
           key={r.label}
           nodeLabel={r.items.length > 1 ? `${r.label} (${r.items.length})` : r.label}
           defaultCollapsed={r.items.length > COLLAPSE_THRESHOLD}
-          getChildren={() => <>{r.items.map((item, i) => <div key={i}>{r.render(item)}</div>)}</>}
+          getChildren={() => (
+            <>
+              {r.items.map((item, i) => (
+                <div key={i}>{renderCollectionItem(r.kind, item, api, checker, showInternals)}</div>
+              ))}
+            </>
+          )}
         />
       ))}
     </>
   );
+}
+
+function renderCollectionItem(
+  kind: BindingCollectionSpec["kind"],
+  item: any,
+  api: CompilerApi,
+  checker: any,
+  showInternals: boolean,
+): JSX.Element {
+  switch (kind) {
+    case "type":
+      return <TypeNode api={api} checker={checker} showInternals={showInternals} type={item} open={false} />;
+    case "symbol":
+      return <SymbolNode api={api} checker={checker} showInternals={showInternals} symbol={item} open={false} />;
+    case "signature":
+      return renderSignature();
+    case "indexInfo":
+      return <ObjectFields api={api} obj={item} kind="type" showInternals={showInternals} />;
+  }
 }
 
 /** Normalize an object / array / Map / undefined result to a list of items. */
