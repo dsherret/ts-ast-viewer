@@ -33,24 +33,30 @@ export class StateSaver {
     };
   }
 
-  get() {
+  get(): SavedState {
     if (this._cachedState != null) {
-      return this._cachedState;
+      return { ...this._cachedState };
     }
 
     try {
       const text = this.localStorage.getItem(StateSaver._stateKey);
       if (text != null) {
-        const data = transform(JSON.parse(text) || this.defaultState);
-        if (this.verifyData(data)) {
-          return data;
+        const parsed = JSON.parse(text);
+        if (parsed != null && typeof parsed === "object") {
+          const data = transform(parsed);
+          if (this.verifyData(data)) {
+            this._cachedState = data;
+            return { ...data };
+          }
         }
       }
     } catch (err) {
       console.error("Problem getting state: " + err);
     }
 
-    return this.defaultState;
+    const fallback = this.defaultState;
+    this._cachedState = fallback;
+    return { ...fallback };
   }
 
   set(sessionState: SavedState) {
@@ -59,34 +65,39 @@ export class StateSaver {
         return;
       }
 
+      const copy = { ...sessionState };
       this.localStorage.setItem(
         StateSaver._stateKey,
-        JSON.stringify(sessionState),
+        JSON.stringify(copy),
       );
-      this._cachedState = sessionState;
+      this._cachedState = copy;
     } catch (err) {
       console.error("Problem saving state: " + err);
     }
   }
 
-  private verifyData(data: SavedState): data is SavedState {
+  private verifyData(data: unknown): data is SavedState {
     // better to have some schema transforms in the future, but for now it's simple
-    if (data.version !== 4) {
+    if (data == null || typeof data !== "object") {
+      return false;
+    }
+    const candidate = data as SavedState;
+    if (candidate.version !== 4) {
       return false;
     }
     if (
-      data.treeMode !== TreeMode.forEachChild &&
-      data.treeMode !== TreeMode.getChildren
+      candidate.treeMode !== TreeMode.forEachChild &&
+      candidate.treeMode !== TreeMode.getChildren
     ) {
       return false;
     }
-    if (typeof data.showFactoryCode !== "boolean") {
+    if (typeof candidate.showFactoryCode !== "boolean") {
       return false;
     }
-    if (typeof data.showInternals !== "boolean") {
+    if (typeof candidate.showInternals !== "boolean") {
       return false;
     }
-    if (![Theme.OS, Theme.Dark, Theme.Light].includes(data.theme)) {
+    if (![Theme.OS, Theme.Dark, Theme.Light].includes(candidate.theme)) {
       return false;
     }
     return true;

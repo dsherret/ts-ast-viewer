@@ -165,3 +165,43 @@ Deno.test("should upgrade from version 3", () => {
     theme: Theme.OS,
   });
 });
+
+Deno.test("should cache reads and not leak mutable cache references", () => {
+  let getCount = 0;
+  let savedData: string | null = JSON.stringify({
+    version: 4,
+    treeMode: TreeMode.getChildren,
+    showFactoryCode: false,
+    showInternals: true,
+    theme: Theme.Dark,
+  });
+  const saver = new StateSaver({
+    getItem() {
+      getCount++;
+      return savedData;
+    },
+    setItem(_key, value) {
+      savedData = value;
+    },
+  });
+
+  const first = saver.get();
+  first.theme = Theme.Light;
+  const second = saver.get();
+
+  expect(getCount).toBe(1);
+  expect(second.theme).toBe(Theme.Dark);
+});
+
+Deno.test("should fall back to default state for non-object JSON values", () => {
+  const { saver, localStorage } = setup();
+  localStorage.setItem(StateSaver._stateKey, "123");
+
+  expect(saver.get()).toEqual({
+    version: 4,
+    treeMode: TreeMode.forEachChild,
+    showFactoryCode: true,
+    showInternals: false,
+    theme: Theme.OS,
+  });
+});

@@ -1,4 +1,4 @@
-import React, { useEffect, useReducer } from "react";
+import React, { useEffect, useReducer, useRef } from "react";
 import * as actions from "./actions/index.js";
 import {
   compilerVersionCollection,
@@ -7,14 +7,14 @@ import {
   type ScriptTarget,
 } from "./compiler/index.js";
 import { isTsgo, type TsgoPackageName } from "./compiler/tsgo/tsgoVersion.js";
-import type { PrebuiltSourceFile } from "./types/index.js";
 import type { CodeEditorTheme } from "./components/index.js";
 import { appReducer, deriveEditorTheme } from "./reducers/index.js";
-import { ApiLoadingState, type StoreState } from "./types/index.js";
+import { ApiLoadingState, type PrebuiltSourceFile, type StoreState } from "./types/index.js";
 import { sleep, StateSaver, UrlSaver } from "./utils/index.js";
 
 const initialScriptTarget: ScriptTarget = 99 /* Latest */;
 const stateSaver = new StateSaver();
+const urlSaver = new UrlSaver();
 
 console.log(
   "[ts-ast-viewer]: Inspect the ts, sourceFile, node, symbol, type, signature, program, and checker/typeChecker global variables here in the console.",
@@ -28,32 +28,30 @@ export interface AppContextValue {
 export const AppContext = React.createContext<AppContextValue | undefined>(undefined);
 
 export function AppContextProvider({ children }: { children: React.ReactNode }) {
-  // Guaranteed to have at least one property
-  const urlFiles = new UrlSaver().getUrlFiles();
+  const [state, dispatch] = useReducer(appReducer, undefined, createInitialState);
 
-  const [state, dispatch] = useReducer(appReducer, {
-    apiLoadingState: ApiLoadingState.Loading,
-    currentFile: Object.keys(urlFiles)[0],
-    files: urlFiles,
-    options: {
-      compilerPackageName: compilerVersionCollection[0].packageName,
-      treeMode: stateSaver.get().treeMode,
-      scriptTarget: initialScriptTarget,
-      bindingEnabled: true,
-      showFactoryCode: stateSaver.get().showFactoryCode,
-      showInternals: stateSaver.get().showInternals,
-      theme: stateSaver.get().theme,
-    },
-    compiler: undefined,
-    editorTheme: deriveEditorTheme(stateSaver.get().theme),
-  });
+  useEffect(() => {
+    const mediaQuery = globalThis.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => dispatch(actions.osThemeChange());
+    mediaQuery.addEventListener("change", onChange);
+    return () => mediaQuery.removeEventListener("change", onChange);
+  }, []);
 
-  globalThis.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
-    dispatch(actions.osThemeChange());
-  });
+  // skip the initial render because initial files came from the URL
+  const hasMountedFilesEffectRef = useRef(false);
+  useEffect(() => {
+    if (!hasMountedFilesEffectRef.current) {
+      hasMountedFilesEffectRef.current = true;
+      return;
+    }
+    const timeoutId = setTimeout(() => {
+      urlSaver.updateUrl(state.files);
+    }, 150);
+    return () => clearTimeout(timeoutId);
+  }, [state.files]);
 
   // tracks whether the resident tsgo wasm session is live, so it can be freed on switch-away
-  const tsgoActiveRef = React.useRef(false);
+  const tsgoActiveRef = useRef(false);
 
   const value = { state, dispatch };
 
@@ -101,6 +99,9 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
         }
         dispatch(actions.setApiLoadingState(ApiLoadingState.Loaded));
       } catch (err) {
+        if (abortSignal.aborted) {
+          return;
+        }
         console.error(err);
         if (changeLoadingState) {
           dispatch(actions.setApiLoadingState(ApiLoadingState.Error));
@@ -109,7 +110,7 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
     }
   }, [
     state.currentFile,
-    state.files[state.currentFile],
+    state.files,
     state.options.scriptTarget,
     state.options.compilerPackageName,
     state.options.bindingEnabled,
@@ -169,6 +170,36 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   );
 }
 
+export function useAppContext() {
+  const context = React.useContext(AppContext);
+  if (context == null) {
+    throw new Error("Context was undefined.");
+  }
+  return context;
+}
+
+function createInitialState(): StoreState & { editorTheme: CodeEditorTheme } {
+  // guaranteed to have at least one property
+  const urlFiles = urlSaver.getUrlFiles();
+  const savedState = stateSaver.get();
+  return {
+    apiLoadingState: ApiLoadingState.Loading,
+    currentFile: Object.keys(urlFiles)[0],
+    files: urlFiles,
+    options: {
+      compilerPackageName: compilerVersionCollection[0].packageName,
+      treeMode: savedState.treeMode,
+      scriptTarget: initialScriptTarget,
+      bindingEnabled: true,
+      showFactoryCode: savedState.showFactoryCode,
+      showInternals: savedState.showInternals,
+      theme: savedState.theme,
+    },
+    compiler: undefined,
+    editorTheme: deriveEditorTheme(savedState.theme),
+  };
+}
+
 /** Set the binding-related console globals, clearing the ones not provided. */
 function setBindingGlobals(
   globals: { checker?: unknown; program?: unknown; type?: unknown; symbol?: unknown; signature?: unknown },
@@ -196,12 +227,4 @@ async function buildTsgoSourceFile(
     sourceFile: result.sourceFile as any,
     bindingTools: () => result.bindingTools,
   };
-}
-
-export function useAppContext() {
-  const context = React.useContext(AppContext);
-  if (context == null) {
-    throw new Error("Context was undefined.");
-  }
-  return context;
 }
