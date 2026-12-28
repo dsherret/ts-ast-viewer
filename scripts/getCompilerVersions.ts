@@ -1,11 +1,17 @@
+import * as semver from "@std/semver";
 import * as fs from "node:fs";
 
-export function getCompilerVersions() {
+export interface CompilerVersionEntry {
+  version: string;
+  name: string;
+}
+
+export function getCompilerVersions(): CompilerVersionEntry[] {
   const fileData = JSON.parse(fs.readFileSync("./package.json", "utf-8"));
   const dependencies = fileData["dependencies"];
   const keyRegEx = /^typescript(-[0-9]+\.[0-9]+\.[0-9]+)$/;
   const versionRegEx = /[0-9]+\.[0-9]+\.[0-9]+/;
-  const versions: { version: string; name: string }[] = [];
+  const versions: CompilerVersionEntry[] = [];
 
   for (const key of Object.keys(dependencies)) {
     if (key === "typescript-next") {
@@ -21,7 +27,7 @@ export function getCompilerVersions() {
     versions.push({ version: matches[0], name: key });
   }
 
-  // this means that it's for local development... just use the the dev dependency
+  // this means that it's for local development... just use the dev dependency
   if (versions.length === 0) {
     const devDependencies = fileData["devDependencies"];
     versions.push({
@@ -30,13 +36,28 @@ export function getCompilerVersions() {
     });
   }
 
-  return versions.sort((a, b) => {
-    if (a.version.startsWith("@next")) {
+  return sortCompilerVersions(versions);
+}
+
+/** Sort compiler versions newest first, with `@next` at the end. */
+export function sortCompilerVersions(versions: CompilerVersionEntry[]): CompilerVersionEntry[] {
+  return [...versions].sort((a, b) => {
+    const aNext = a.version.startsWith("@next");
+    const bNext = b.version.startsWith("@next");
+    if (aNext && bNext) {
+      return 0;
+    }
+    if (aNext) {
       return 1;
     }
-    if (b.version.startsWith("@next")) {
+    if (bNext) {
       return -1;
     }
-    return a.version > b.version ? -1 : 1;
+    const aSemver = semver.tryParse(a.version);
+    const bSemver = semver.tryParse(b.version);
+    if (aSemver != null && bSemver != null) {
+      return semver.compare(bSemver, aSemver);
+    }
+    return b.version.localeCompare(a.version);
   });
 }

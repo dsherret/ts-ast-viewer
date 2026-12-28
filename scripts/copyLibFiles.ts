@@ -29,9 +29,9 @@ for (const version of versions) {
     fs.writeFileSync(
       newFilePath,
       `const fileData = {\n` +
-        `    fileName: \`/${path.basename(filePath)}\`,\n` +
+        `    fileName: ${JSON.stringify(`/${path.basename(filePath)}`)},\n` +
         `    // File text is copyright Microsoft Corporation and is distributed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0)\n` +
-        `    text: \"${minifier.minify(fileText).replace(/\r?\n/g, "\\n").replace(/"/g, '\\"')}\"\n` +
+        `    text: ${JSON.stringify(minifier.minify(fileText))}\n` +
         `};\n\n` +
         `export default fileData;`,
       { encoding: "utf8" },
