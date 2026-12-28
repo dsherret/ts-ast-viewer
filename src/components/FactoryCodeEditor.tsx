@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { type FactoryCodeGenerator, getFactoryCodeGenerator } from "../compiler/index.js";
 import type { AnyCompilerPackageName } from "../compiler/tsgo/tsgoVersion.js";
 import { isTsgo } from "../compiler/tsgo/tsgoVersion.js";
@@ -19,7 +19,7 @@ interface LoadedGeneratorState {
   generator: Box<FactoryCodeGenerator> | false;
 }
 
-export function FactoryCodeEditor(props: FactoryCodeEditorProps) {
+export const FactoryCodeEditor = memo(function FactoryCodeEditor(props: FactoryCodeEditorProps) {
   const [loadedState, setLoadedState] = useState<LoadedGeneratorState | undefined>();
   const packageName = props.compiler.packageName;
 
@@ -47,10 +47,17 @@ export function FactoryCodeEditor(props: FactoryCodeEditorProps) {
     };
   }, [packageName]);
 
+  const factoryCodeGenerator = loadedState?.packageName === packageName ? loadedState.generator : undefined;
+  const generatedText = useMemo(() => {
+    if (isTsgo(packageName) || factoryCodeGenerator == null || factoryCodeGenerator === false) {
+      return "";
+    }
+    return factoryCodeGenerator.value(props.compiler.api, props.compiler.selectedNode);
+  }, [packageName, factoryCodeGenerator, props.compiler.api, props.compiler.selectedNode]);
+
   if (isTsgo(packageName)) {
     return undefined; // the factory code pane isn't shown for tsgo (see App.tsx)
   }
-  const factoryCodeGenerator = loadedState?.packageName === packageName ? loadedState.generator : undefined;
   if (factoryCodeGenerator == null) {
     return <Spinner />;
   }
@@ -61,9 +68,9 @@ export function FactoryCodeEditor(props: FactoryCodeEditorProps) {
   return (
     <CodeEditor
       id="factoryCodeEditor"
-      text={factoryCodeGenerator.value(props.compiler.api, props.compiler.selectedNode)}
+      text={generatedText}
       readOnly
       theme={props.theme}
     />
   );
-}
+});

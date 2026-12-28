@@ -1,4 +1,4 @@
-import { type JSX, useLayoutEffect } from "react";
+import { type JSX, memo, useLayoutEffect } from "react";
 import TreeView from "react-treeview";
 import { type CompilerApi, getChildrenFunction, type Node, type SourceFile } from "../compiler/index.js";
 import type { TreeMode } from "../types/index.js";
@@ -12,7 +12,7 @@ export interface TreeViewerProps {
   mode: TreeMode;
 }
 
-export function TreeViewer(props: TreeViewerProps) {
+export const TreeViewer = memo(function TreeViewer(props: TreeViewerProps) {
   const { sourceFile, selectedNode, onSelectNode, mode, api } = props;
   let i = 0;
   // todo: refactor to use refs
@@ -46,4 +46,4 @@ export function TreeViewer(props: TreeViewerProps) {
       );
     }
   }
-}
+});

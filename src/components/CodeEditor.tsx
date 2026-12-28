@@ -206,27 +206,24 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
       }
     }));
 
-    // manually refresh the layout of the editor (lightweight compared to monaco editor)
-    let lastHeight = 0;
-    let lastWidth = 0;
-    const intervalId = setInterval(() => {
-      const containerElement = this.outerContainerRef.current;
-      if (containerElement == null) {
-        return;
-      }
+    const outerContainer = this.outerContainerRef.current;
+    if (outerContainer != null && typeof ResizeObserver !== "undefined") {
+      let lastHeight = outerContainer.offsetHeight;
+      let lastWidth = outerContainer.offsetWidth;
+      const resizeObserver = new ResizeObserver(() => {
+        const width = outerContainer.offsetWidth;
+        const height = outerContainer.offsetHeight;
+        if (lastHeight === height && lastWidth === width) {
+          return;
+        }
 
-      const width = containerElement.offsetWidth;
-      const height = containerElement.offsetHeight;
-      if (lastHeight === height && lastWidth === width) {
-        return;
-      }
-
-      editor.layout();
-
-      lastHeight = height;
-      lastWidth = width;
-    }, 500);
-    this.disposables.push({ dispose: () => clearInterval(intervalId) });
+        lastHeight = height;
+        lastWidth = width;
+        editor.layout();
+      });
+      resizeObserver.observe(outerContainer);
+      this.disposables.push({ dispose: () => resizeObserver.disconnect() });
+    }
 
     this.syncModels();
     this.updateHighlight();
