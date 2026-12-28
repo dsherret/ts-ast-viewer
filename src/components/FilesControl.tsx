@@ -1,5 +1,6 @@
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
+import { getDisplayName, getUntitledFileName, toFilePath } from "./filePathHelpers.js";
 
 const middleButton = 1;
 /** Deleting a file with more text than this asks first, so a stray click can't lose real work. */
@@ -106,6 +107,7 @@ export function FilesControl(props: FilesControlProps): React.ReactElement {
 function FileNameInput(props: { name: string; onDone: (name: string | undefined) => void }) {
   const [value, setValue] = useState(props.name);
   const inputRef = useRef<HTMLInputElement>(null);
+  const doneRef = useRef(false);
 
   useEffect(() => {
     const input = inputRef.current;
@@ -127,45 +129,24 @@ function FileNameInput(props: { name: string; onDone: (name: string | undefined)
         size={Math.max(value.length, 8)}
         spellCheck={false}
         onChange={(event) => setValue(event.target.value)}
-        onBlur={() => props.onDone(value)}
+        onBlur={() => finish(value)}
         onKeyDown={(event) => {
           if (event.key === "Enter") {
-            props.onDone(value);
+            finish(value);
           } else if (event.key === "Escape") {
-            props.onDone(undefined);
+            finish(undefined);
           }
         }}
       />
     </div>
   );
-}
 
-function getUntitledFileName(files: Record<string, string>) {
-  for (let i = 1;; i++) {
-    const file = i === 1 ? "/untitled.ts" : `/untitled${i}.ts`;
-    if (files[file] == null) {
-      return file;
+  // prevent Escape/Enter followed by unmount blur from invoking onDone twice
+  function finish(name: string | undefined) {
+    if (doneRef.current) {
+      return;
     }
+    doneRef.current = true;
+    props.onDone(name);
   }
-}
-
-function getDisplayName(file: string) {
-  return file.replace(/^\//, "");
-}
-
-/** Normalize a typed name into a file path, or undefined when it isn't usable. */
-function toFilePath(name: string) {
-  name = name.trim();
-  if (name.length === 0) {
-    return undefined;
-  }
-  // keep files in the root directory so imports between them work
-  if (!name.startsWith("/")) {
-    name = "/" + name;
-  }
-  // the file also ought to have an extension in all cases
-  if (!name.includes(".")) {
-    name += ".ts";
-  }
-  return name;
 }

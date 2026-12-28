@@ -11,15 +11,15 @@ export function ToolTippedText(props: ToolTippedTextProps) {
   const [isHovering, setIsHovering] = useState(false);
 
   return (
-    <div className="toolTippedText" onMouseEnter={onMouseHoverChanged} onMouseLeave={onMouseHoverChanged}>
+    <div
+      className="toolTippedText"
+      onMouseEnter={() => setIsHovering(true)}
+      onMouseLeave={() => setIsHovering(false)}
+    >
       <div className="titleText">{props.text}</div>
       {isHovering && getToolTip()}
     </div>
   );
-
-  function onMouseHoverChanged() {
-    setIsHovering(!isHovering);
-  }
 
   function getToolTip() {
     return <div className="tooltipText">{props.children}</div>;

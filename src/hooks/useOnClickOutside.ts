@@ -1,10 +1,11 @@
-import { useCallback, useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 export function useOnClickOutside(
   ref: React.RefObject<HTMLElement>,
   handler: (event: MouseEvent | TouchEvent) => void,
 ) {
-  const memoizedHandler = useCallback(handler, [handler]);
+  const handlerRef = useRef(handler);
+  handlerRef.current = handler;
 
   useEffect(() => {
     const listener = (event: MouseEvent | TouchEvent) => {
@@ -13,7 +14,7 @@ export function useOnClickOutside(
         return;
       }
 
-      memoizedHandler(event);
+      handlerRef.current(event);
     };
 
     document.addEventListener("mousedown", listener);
@@ -22,5 +23,5 @@ export function useOnClickOutside(
       document.removeEventListener("mousedown", listener);
       document.removeEventListener("touchstart", listener, false);
     };
-  }, [memoizedHandler, ref]);
+  }, [ref]);
 }

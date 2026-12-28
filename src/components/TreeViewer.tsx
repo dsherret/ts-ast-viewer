@@ -22,7 +22,7 @@ export function TreeViewer(props: TreeViewerProps) {
     if (treeViewer && selectedNode) {
       const selectedRect = selectedNode.getBoundingClientRect();
       const treeViewerRect = treeViewer.getBoundingClientRect();
-      if (selectedRect.y < 0 || selectedRect.y + selectedRect.height > treeViewerRect.height) {
+      if (selectedRect.top < treeViewerRect.top || selectedRect.bottom > treeViewerRect.bottom) {
         selectedNode.scrollIntoView({ block: "center", inline: "center" });
       }
     }

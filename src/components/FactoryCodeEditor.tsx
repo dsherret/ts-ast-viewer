@@ -18,6 +18,7 @@ export function FactoryCodeEditor(props: FactoryCodeEditorProps) {
   const packageName = props.compiler.packageName;
 
   useEffect(() => {
+    let cancelled = false;
     setFactoryCodeGenerator(undefined);
 
     if (isTsgo(packageName)) {
@@ -25,11 +26,19 @@ export function FactoryCodeEditor(props: FactoryCodeEditorProps) {
     }
 
     getFactoryCodeGenerator(packageName).then((factoryCodeGenerator) => {
-      setFactoryCodeGenerator(new Box(factoryCodeGenerator));
+      if (!cancelled) {
+        setFactoryCodeGenerator(new Box(factoryCodeGenerator));
+      }
     }).catch((err) => {
       console.error(err);
-      setFactoryCodeGenerator(false);
+      if (!cancelled) {
+        setFactoryCodeGenerator(false);
+      }
     });
+
+    return () => {
+      cancelled = true;
+    };
   }, [packageName]);
 
   if (isTsgo(packageName)) {
