@@ -1,4 +1,3 @@
-/* Copies the lib.d.ts files from node_modules into the src directory of the library for easy access */
 import { globSync } from "glob";
 import * as fs from "node:fs";
 import { generateCode } from "ts-factory-code-generator-generator";
