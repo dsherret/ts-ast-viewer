@@ -63,8 +63,9 @@ export function createSourceFiles(api: CompilerApi, files: Record<string, string
         if (Object.hasOwn(sourceFiles, fileName)) {
           return sourceFiles[fileName].getFullText();
         }
-        if (Object.hasOwn(cachedSourceFiles, fileName) && cachedSourceFiles[fileName] != null) {
-          return cachedSourceFiles[fileName]!.getFullText();
+        const cached = Object.hasOwn(cachedSourceFiles, fileName) ? cachedSourceFiles[fileName] : undefined;
+        if (cached != null) {
+          return cached.getFullText();
         }
         return cachedLibFileTexts != null && Object.hasOwn(cachedLibFileTexts, fileName)
           ? cachedLibFileTexts[fileName]
@@ -83,14 +84,15 @@ export function createSourceFiles(api: CompilerApi, files: Record<string, string
       compilerHost,
       lastPrograms.get(api),
     );
-    lastPrograms.set(api, program);
     const typeChecker = program.getTypeChecker();
+    lastPrograms.set(api, program);
 
     return { typeChecker, program };
 
     function getLibSourceFile(fileName: string): SourceFile | undefined {
-      if (Object.hasOwn(cachedSourceFiles, fileName) && cachedSourceFiles[fileName] != null) {
-        return cachedSourceFiles[fileName];
+      const cached = Object.hasOwn(cachedSourceFiles, fileName) ? cachedSourceFiles[fileName] : undefined;
+      if (cached != null) {
+        return cached;
       }
       if (cachedLibFileTexts != null && Object.hasOwn(cachedLibFileTexts, fileName)) {
         const text = cachedLibFileTexts[fileName];

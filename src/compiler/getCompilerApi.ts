@@ -28,15 +28,17 @@ async function loadTsgoCompilerApi(packageName: TsgoPackageName): Promise<Compil
     // warm the wasm compile in parallel with the JS imports so the first source file is fast
     import("./tsgo/loadTsgoWasm.js").then(({ getTsgoWasmModule }) => getTsgoWasmModule(build)),
   ]);
+  const api = createTsgoCompilerApi(vendor, build);
   compilerTypesLoaded[packageName] = true;
-  return createTsgoCompilerApi(vendor, build);
+  return api;
 }
 
 async function loadCompilerApi(packageName: CompilerPackageNames) {
-  const libFilesPromise = importLibFiles(packageName);
-  const compilerApiPromise = importCompilerApi(packageName);
-  const api = { ...await compilerApiPromise as any as CompilerApi };
-  const libFiles = await libFilesPromise;
+  const [compilerApi, libFiles] = await Promise.all([
+    importCompilerApi(packageName),
+    importLibFiles(packageName),
+  ]);
+  const api = { ...compilerApi as any as CompilerApi };
 
   // keep raw lib texts and parse each lib source file lazily on demand in createSourceFiles
   const cachedLibFileTexts: { [name: string]: string | undefined } = {};
