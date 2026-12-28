@@ -5,9 +5,6 @@ import type { CodeEditorTheme } from "../components/index.js";
 import { actions as actionNames } from "./../constants/index.js";
 import type { OptionsState, StoreState } from "../types/index.js";
 import { Theme } from "../types/index.js";
-import { UrlSaver } from "../utils/index.js";
-
-const urlSaver = new UrlSaver();
 
 export function appReducer(
   state: StoreState & { editorTheme: CodeEditorTheme },
@@ -47,9 +44,8 @@ export function appReducer(
           selectedNode: action.prebuilt.sourceFile,
         };
       } else {
-        fillNewSourceFileState(newState.options.compilerPackageName, action.api, newState, state.options);
+        fillNewSourceFileState(newState.options.compilerPackageName, action.api, newState, newState.options);
       }
-      urlSaver.updateUrl(state.files);
       return newState;
     }
     case actionNames.SET_CODE: {
@@ -62,18 +58,26 @@ export function appReducer(
       };
     }
     case actionNames.SET_CURRENT_FILE: {
+      const hasFile = Object.hasOwn(state.files, action.file);
+      if (hasFile && state.currentFile === action.file) {
+        return state;
+      }
       return {
         ...state,
         currentFile: action.file,
-        files: {
+        files: hasFile ? state.files : {
           ...state.files,
-          [action.file]: state.files[action.file] ?? "",
+          [action.file]: "",
         },
       };
     }
     case actionNames.RENAME_FILE: {
-      if (state.files[action.newFile] != null) {
-        return state; // name is taken — keep the old one
+      if (
+        action.newFile === "__proto__" ||
+        !Object.hasOwn(state.files, action.file) ||
+        Object.hasOwn(state.files, action.newFile)
+      ) {
+        return state; // missing source or unusable/taken target name — keep the old state
       }
 
       // rebuilt in order so the renamed file keeps its place in the tab strip
@@ -89,6 +93,9 @@ export function appReducer(
       };
     }
     case actionNames.DELETE_FILE: {
+      if (!Object.hasOwn(state.files, action.file)) {
+        return state;
+      }
       const deletedIndex = Object.keys(state.files).indexOf(action.file);
       const remainingFiles = { ...state.files };
       delete remainingFiles[action.file];
@@ -117,7 +124,7 @@ export function appReducer(
           ...state.options,
           ...action.options,
         },
-        editorTheme: deriveEditorTheme(action.options.theme || state.options.theme),
+        editorTheme: action.options.theme != null ? deriveEditorTheme(action.options.theme) : state.editorTheme,
       };
     }
     case actionNames.OS_THEME_CHANGE: {
@@ -136,7 +143,7 @@ export function appReducer(
 export function deriveEditorTheme(theme: Theme): CodeEditorTheme {
   switch (theme) {
     case Theme.OS:
-      return globalThis.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      return globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     case Theme.Dark:
       return "dark";
     case Theme.Light:

@@ -1,17 +1,33 @@
-import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from "lz-string";
+import * as lzStringModule from "lz-string";
+
+// lz-string ships a UMD bundle with named-export types, so Vite exposes named exports while Deno exposes `default`
+const lzString: typeof lzStringModule = (lzStringModule as unknown as { default?: typeof lzStringModule }).default ??
+  lzStringModule;
+
+export interface UrlSaverEnvironment {
+  location: Pick<Location, "hash" | "pathname" | "search">;
+  history: Pick<History, "replaceState">;
+}
 
 export class UrlSaver {
+  private readonly env?: UrlSaverEnvironment;
+
+  constructor(env?: UrlSaverEnvironment) {
+    this.env = env;
+  }
+
   getUrlFiles(): Record<string, string> {
-    if (document.location.hash.startsWith("#files/")) {
+    const hash = this.getLocation().hash;
+    if (hash.startsWith("#files/")) {
       try {
-        const code = document.location.hash.replace("#files/", "").trim();
-        const parsed = JSON.parse(decompressFromEncodedURIComponent(code) || "{}"); // null on error
+        const code = hash.slice("#files/".length).trim();
+        const parsed = JSON.parse(lzString.decompressFromEncodedURIComponent(code) || "{}"); // null on error
 
         // keep only string-valued entries; ignore anything malformed in the hash
         if (parsed != null && typeof parsed === "object" && !Array.isArray(parsed)) {
           const files: Record<string, string> = {};
           for (const key of Object.keys(parsed)) {
-            if (typeof parsed[key] === "string") {
+            if (key !== "__proto__" && typeof parsed[key] === "string") {
               files[key] = parsed[key];
             }
           }
@@ -28,10 +44,11 @@ export class UrlSaver {
   }
 
   getUrlCode() {
-    if (document.location.hash && document.location.hash.startsWith("#code")) {
+    const hash = this.getLocation().hash;
+    if (hash.startsWith("#code/")) {
       try {
-        const code = document.location.hash.replace("#code/", "").trim();
-        return decompressFromEncodedURIComponent(code) || ""; // will be null on error
+        const code = hash.slice("#code/".length).trim();
+        return lzString.decompressFromEncodedURIComponent(code) || ""; // will be null on error
       } catch (err) {
         console.error(err);
       }
@@ -42,16 +59,23 @@ export class UrlSaver {
 
   updateUrl(files: Record<string, string>) {
     const entries = Object.entries(files);
-    // a single empty file is the default/empty state — keep the URL clean (no hash)
-    const isEmpty = entries.length === 0 || (entries.length === 1 && entries[0][1] === "");
+    // a single empty default file is the initial state — keep the URL clean (no hash)
+    const isEmpty = entries.length === 0 ||
+      (entries.length === 1 && entries[0][0] === "/main.ts" && entries[0][1] === "");
+    const location = this.getLocation();
+    const history = this.getHistory();
     if (isEmpty) {
-      updateLocationHash("");
+      history.replaceState(undefined, "", `${location.pathname}${location.search}`);
     } else {
-      updateLocationHash(`files/${compressToEncodedURIComponent(JSON.stringify(files))}`);
+      history.replaceState(undefined, "", `#files/${lzString.compressToEncodedURIComponent(JSON.stringify(files))}`);
     }
+  }
 
-    function updateLocationHash(locationHash: string) {
-      history.replaceState(undefined, "", `#${locationHash}`);
-    }
+  private getLocation() {
+    return this.env?.location ?? document.location;
+  }
+
+  private getHistory() {
+    return this.env?.history ?? history;
   }
 }
