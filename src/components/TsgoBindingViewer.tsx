@@ -9,6 +9,12 @@ import type { CompilerApi, Node } from "../compiler/index.js";
 import { enumUtils, getSyntaxKindName } from "../utils/index.js";
 import { LazyTreeView } from "./LazyTreeView.js";
 import { ToolTippedText } from "./ToolTippedText.js";
+import {
+  type BindingCollectionSpec,
+  callMethod,
+  getSymbolCollectionSpecs,
+  getTypeCollectionSpecs,
+} from "./tsgoBindingHelpers.js";
 
 /** Arrays/collections with more than this many items start collapsed. */
 const COLLAPSE_THRESHOLD = 10;
@@ -23,8 +29,8 @@ export interface TsgoBindingViewerProps {
 
 export function TsgoBindingViewer(props: TsgoBindingViewerProps) {
   const { api, checker, node } = props;
-  const type = isSourceFile(api, node) ? undefined : call(checker.getTypeAtLocation, checker, node);
-  const symbol = call(checker.getSymbolAtLocation, checker, node);
+  const type = isSourceFile(api, node) ? undefined : callMethod(checker, "getTypeAtLocation", node);
+  const symbol = callMethod(checker, "getSymbolAtLocation", node);
   return (
     <>
       <h2>Type</h2>
@@ -49,7 +55,7 @@ interface NodeProps {
 
 function TypeNode(props: NodeProps & { type: any }) {
   const { api, checker, type, showInternals } = props;
-  const label = call(checker.typeToString, checker, type) ?? "Type";
+  const label = callMethod(checker, "typeToString", type) ?? "Type";
   return (
     <LazyTreeView
       nodeLabel={label}
@@ -90,48 +96,25 @@ interface Collection {
 }
 
 function typeCollections(props: NodeProps, type: any): Collection[] {
-  const c = props.checker;
-  const asType = (t: any) => <TypeNode {...props} type={t} open={false} />;
-  const asSymbol = (s: any) => <SymbolNode {...props} symbol={s} open={false} />;
-  const signatureKind = (props.api as any).SignatureKind;
-  return [
-    { label: "symbol", load: () => call(type.getSymbol), render: asSymbol },
-    { label: "aliasSymbol", load: () => call(type.getAliasSymbol), render: asSymbol },
-    { label: "target", load: () => call(type.getTarget), render: asType },
-    { label: "apparentType", load: () => call(c.getApparentType, c, type), render: asType },
-    { label: "properties", load: () => call(c.getPropertiesOfType, c, type), render: asSymbol },
-    { label: "typeArguments", load: () => call(c.getTypeArguments, c, type), render: asType },
-    { label: "baseTypes", load: () => call(type.getBaseTypes), render: asType },
-    { label: "types", load: () => call(type.getTypes), render: asType },
-    { label: "typeParameters", load: () => call(type.getTypeParameters), render: asType },
-    {
-      label: "callSignatures",
-      load: () => call(c.getSignaturesOfType, c, type, signatureKind?.Call),
-      render: renderSignature,
-    },
-    {
-      label: "constructSignatures",
-      load: () => call(c.getSignaturesOfType, c, type, signatureKind?.Construct),
-      render: renderSignature,
-    },
-    {
-      label: "indexInfos",
-      load: () => call(c.getIndexInfosOfType, c, type),
-      render: (info) => <ObjectFields api={props.api} obj={info} kind="type" showInternals={props.showInternals} />,
-    },
-  ];
+  return bindCollectionRenderers(props, getTypeCollectionSpecs(props.api, props.checker, type));
 }
 
 function symbolCollections(props: NodeProps, symbol: any): Collection[] {
-  const c = props.checker;
-  const asType = (t: any) => <TypeNode {...props} type={t} open={false} />;
-  const asSymbol = (s: any) => <SymbolNode {...props} symbol={s} open={false} />;
-  return [
-    { label: "type", load: () => call(c.getTypeOfSymbol, c, symbol), render: asType },
-    { label: "parent", load: () => call(symbol.getParent), render: asSymbol },
-    { label: "members", load: () => call(symbol.getMembers), render: asSymbol },
-    { label: "exports", load: () => call(symbol.getExports), render: asSymbol },
-  ];
+  return bindCollectionRenderers(props, getSymbolCollectionSpecs(props.checker, symbol));
+}
+
+function bindCollectionRenderers(props: NodeProps, specs: BindingCollectionSpec[]): Collection[] {
+  const renderers: Record<BindingCollectionSpec["kind"], (item: any) => JSX.Element> = {
+    type: (t) => <TypeNode {...props} type={t} open={false} />,
+    symbol: (s) => <SymbolNode {...props} symbol={s} open={false} />,
+    signature: renderSignature,
+    indexInfo: (info) => <ObjectFields api={props.api} obj={info} kind="type" showInternals={props.showInternals} />,
+  };
+  return specs.map((spec) => ({
+    label: spec.label,
+    load: spec.load,
+    render: renderers[spec.kind],
+  }));
 }
 
 /** Evaluate every collection (on expand), then show the non-empty ones. */
@@ -294,17 +277,6 @@ function textDiv(key: string, value: string | JSX.Element): JSX.Element {
 }
 
 // --- misc helpers ----------------------------------------------------------
-
-/** Call an optional handle/checker method defensively, tolerating a throw. */
-// deno-lint-ignore no-explicit-any
-function call(fn: any, thisArg?: any, ...args: any[]): any {
-  if (typeof fn !== "function") return undefined;
-  try {
-    return fn.apply(thisArg, args);
-  } catch {
-    return undefined;
-  }
-}
 
 function isSourceFile(api: CompilerApi, node: Node): boolean {
   return node.kind === (api.SyntaxKind as any).SourceFile;
