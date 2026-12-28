@@ -8,7 +8,6 @@ import {
   getStartSafe,
   type Node,
   type PublicApiInfo,
-  type Signature,
   type SourceFile,
   type Symbol,
   type Type,
@@ -20,6 +19,17 @@ import { enumUtils, getSyntaxKindName } from "../utils/index.js";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { FlowNodeGraph } from "./FlowNodeGraph.js";
 import { LazyTreeView } from "./LazyTreeView.js";
+import {
+  getOrReturnError,
+  isCommentRange,
+  isFlowNode,
+  isMap,
+  isTsNode,
+  isTsSignature,
+  isTsSymbol,
+  isTsType,
+  isTypeMapper,
+} from "./propertiesViewerHelpers.js";
 import { Spinner } from "./Spinner.js";
 import { ToolTippedText } from "./ToolTippedText.js";
 import { TsgoBindingViewer } from "./TsgoBindingViewer.js";
@@ -263,14 +273,6 @@ function hasMethod(obj: unknown, name: string): boolean {
   return typeof (obj as Record<string, unknown>)[name] === "function";
 }
 
-function getOrReturnError<T>(getFunc: () => T): T | string {
-  try {
-    return getFunc();
-  } catch (err) {
-    return err instanceof Error ? err.message : String(err);
-  }
-}
-
 function getTreeView(context: Context, obj: any, label: string) {
   return <LazyTreeView nodeLabel={label} defaultCollapsed={false} getChildren={() => getProperties(context, obj)} />;
 }
@@ -394,7 +396,7 @@ function getCustomValueDiv(context: Context, key: string, value: any, parent: an
           return getEnumFlagElement(context.api.ModifierFlags, value);
       }
     }
-    if (isCommentRange(parent)) {
+    if (isCommentRange(context.api, parent)) {
       switch (key) {
         case "kind":
           return `${value} (SyntaxKind.${getSyntaxKindName(context.api, value)})`;
@@ -581,55 +583,8 @@ function getKeyPermission(context: Context, obj: any, key: string): true | false
   }
 }
 
-function isMap(value: any): value is ReadonlyMap<string, unknown> {
-  return typeof value.keys === "function" &&
-    typeof value.values === "function";
-}
-
-function isTsNode(value: any): value is Node {
-  return typeof (value as Node).kind === "number" && typeof (value as Node).flags === "number";
-}
-
-function isTsType(value: any): value is Type {
-  return (value as Type).getBaseTypes != null;
-}
-
-function isTsSymbol(value: any): value is Symbol {
-  return (value as Symbol).getDeclarations != null;
-}
-
-function isTsSignature(value: any): value is Signature {
-  if (value.declaration == null) {
-    return false;
-  }
-  return isTsNode(value.declaration);
-}
-
-function isCommentRange(value: any): value is CommentRange {
-  return value != null && typeof value === "object" &&
-    typeof value.pos === "number" && typeof value.end === "number" && typeof value.kind === "number" &&
-    !isTsNode(value);
-}
-
-function isTypeMapper(value: any) {
-  return value != null && typeof value === "object" &&
-    typeof value.kind === "number" &&
-    ("source" in value || "sources" in value || "mapper" in value || "mapper1" in value || "mappers" in value);
-}
-
-function isFlowNode(value: any): value is FlowNode {
-  if (value == null || typeof value !== "object") {
-    return false;
-  }
-  if (value.antecedents != null || value.antecedent != null || "antecedent" in value || "antecedents" in value) {
-    return true;
-  }
-  return typeof value.flags === "number" && typeof value.id === "number" &&
-    !isTsNode(value) && !isTsType(value) && !isTsSymbol(value);
-}
-
 function getEnumFlagElement(enumObj: any, value: number) {
-  const elements = enumObj == null ? null : enumUtils.getEnumFlagLines(enumObj, value);
+  const elements = enumUtils.getEnumFlagLines(enumObj, value);
   if (!elements) {
     return <>{value}</>;
   }

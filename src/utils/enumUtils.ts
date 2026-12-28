@@ -61,13 +61,13 @@ export function getEnumFlagLines(enumObj: any, value: number): string[] | null {
 
   const [powersOfTwo, others] = partition(names, ({ value }) => isPowerOfTwo32(value));
 
-  return [...powersOfTwo, ...others].flatMap(({ value, names }) => {
-    if (isPowerOfTwo32(value)) {
+  return [
+    ...powersOfTwo.flatMap(({ value, names }) => {
       const power = 31 - Math.clz32(value >>> 0);
       return names.map((name) => `${name} (2 ^ ${power})`);
-    }
-    return names;
-  });
+    }),
+    ...others.flatMap(({ names }) => names),
+  ];
 }
 
 function isPowerOfTwo32(value: number) {

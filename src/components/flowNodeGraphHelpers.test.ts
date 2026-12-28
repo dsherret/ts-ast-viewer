@@ -58,3 +58,16 @@ Deno.test("getDotForFlowGraph traverses cyclic flow graphs without infinite loop
   expect(dot).toContain("n0 -> n1");
   expect(dot).toContain("n0 -> n0");
 });
+
+Deno.test("getDotForFlowGraph handles TS 5.x antecedent shapes, darkMode, and missing FlowFlags", () => {
+  const apiWithoutFlowFlags = {} as unknown as CompilerApi;
+  const start = { flags: 2, antecedent: undefined, getText: () => "" } as unknown as FlowNode;
+  const branch = { flags: 4, antecedent: [start], getText: () => "" } as unknown as FlowNode;
+  const assign = { flags: 16, antecedent: branch, getText: () => "" } as unknown as FlowNode;
+
+  const dot = getDotForFlowGraph(apiWithoutFlowFlags, assign, true);
+  expect(dot).toContain('color="white" fontcolor="white"');
+  expect(dot).toContain("flags=16");
+  expect(dot).toContain("n0 -> n1");
+  expect(dot).toContain("n1 -> n2");
+});
