@@ -22,36 +22,38 @@ export function hasLoadedCompilerApi(packageName: AnyCompilerPackageName) {
 // main bundle and the Deno type-check graph until a 7.0+ version is actually selected.
 async function loadTsgoCompilerApi(packageName: TsgoPackageName): Promise<CompilerApi> {
   const build = getTsgoBuild(packageName);
-  const { createTsgoCompilerApi } = await import("./tsgo/tsgoCompiler.js");
-  const { getTsgoWasmModule } = await import("./tsgo/loadTsgoWasm.js");
-  const vendor = await build.importVendor();
-  await getTsgoWasmModule(build); // warm the wasm compile so the first source file is fast
+  const [{ createTsgoCompilerApi }, vendor] = await Promise.all([
+    import("./tsgo/tsgoCompiler.js"),
+    build.importVendor(),
+    // warm the wasm compile in parallel with the JS imports so the first source file is fast
+    import("./tsgo/loadTsgoWasm.js").then(({ getTsgoWasmModule }) => getTsgoWasmModule(build)),
+  ]);
+  const api = createTsgoCompilerApi(vendor, build);
   compilerTypesLoaded[packageName] = true;
-  return createTsgoCompilerApi(vendor, build);
+  return api;
 }
 
 async function loadCompilerApi(packageName: CompilerPackageNames) {
-  const libFilesPromise = importLibFiles(packageName);
-  const compilerApiPromise = importCompilerApi(packageName);
-  const api = { ...await compilerApiPromise as any as CompilerApi };
+  const [compilerApi, libFiles] = await Promise.all([
+    importCompilerApi(packageName),
+    importLibFiles(packageName),
+  ]);
+  const api = { ...compilerApi as any as CompilerApi };
+
+  // keep raw lib texts and parse each lib source file lazily on demand in createSourceFiles
+  const cachedLibFileTexts: { [name: string]: string | undefined } = {};
+  for (const key of Object.keys(libFiles)) {
+    const libFile = (libFiles as any)[key] as { fileName: string; text: string };
+    cachedLibFileTexts[libFile.fileName] = libFile.text;
+  }
 
   api.tsAstViewer = {
     packageName,
     cachedSourceFiles: {},
+    cachedLibFileTexts,
   };
-  const libFiles = await libFilesPromise;
-
-  for (const sourceFile of getLibSourceFiles()) {
-    api.tsAstViewer.cachedSourceFiles[sourceFile.fileName] = sourceFile;
-  }
 
   compilerTypesLoaded[packageName] = true;
 
   return api;
-
-  function getLibSourceFiles() {
-    return Object.keys(libFiles)
-      .map((key) => (libFiles as any)[key] as { fileName: string; text: string })
-      .map((libFile) => api.createSourceFile(libFile.fileName, libFile.text, api.ScriptTarget.Latest, false));
-  }
 }

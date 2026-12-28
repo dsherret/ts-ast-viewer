@@ -39,6 +39,7 @@ export interface CompilerApi {
   tsAstViewer: {
     packageName: CompilerPackageNames;
     cachedSourceFiles: { [name: string]: SourceFile | undefined };
+    cachedLibFileTexts?: { [name: string]: string | undefined };
   };
   version: string;
   getLeadingCommentRanges: typeof ts.getLeadingCommentRanges;
