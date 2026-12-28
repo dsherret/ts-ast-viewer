@@ -129,13 +129,14 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
     ) {
       this.syncModels();
     }
-    if (
-      prevProps.highlight?.start !== this.props.highlight?.start ||
+    const highlightChanged = prevProps.highlight?.start !== this.props.highlight?.start ||
       prevProps.highlight?.end !== this.props.highlight?.end ||
-      prevProps.text !== this.props.text ||
-      prevProps.filePath !== this.props.filePath
-    ) {
-      this.updateHighlight();
+      prevProps.filePath !== this.props.filePath;
+    if (prevProps.text !== this.props.text) {
+      this.syncLineAndColumnComputer();
+    }
+    if (highlightChanged || (this.props.highlight != null && prevProps.text !== this.props.text)) {
+      this.updateHighlight(highlightChanged);
     }
   }
 
@@ -341,14 +342,18 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
 
   private deltaDecorations: string[] = [];
   private lineAndColumnComputer = new LineAndColumnComputer("");
-  private updateHighlight() {
+  private syncLineAndColumnComputer() {
+    if (this.lineAndColumnComputer.text !== this.props.text) {
+      this.lineAndColumnComputer = new LineAndColumnComputer(this.props.text);
+    }
+  }
+
+  private updateHighlight(reveal = true) {
     if (this.editor == null) {
       return;
     }
 
-    if (this.lineAndColumnComputer.text !== this.props.text) {
-      this.lineAndColumnComputer = new LineAndColumnComputer(this.props.text);
-    }
+    this.syncLineAndColumnComputer();
 
     const { highlight } = this.props;
     const lineAndColumnComputer = this.lineAndColumnComputer;
@@ -362,7 +367,7 @@ export class CodeEditor extends React.Component<CodeEditorProps, CodeEditorState
       }],
     );
 
-    if (range) {
+    if (range && reveal) {
       try {
         this.editor.revealRangeInCenterIfOutsideViewport(range);
       } catch {

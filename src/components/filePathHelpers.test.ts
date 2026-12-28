@@ -8,14 +8,21 @@ Deno.test("toFilePath normalizes valid names and appends .ts based on the basena
   expect(toFilePath("dir.v1/helper.js")).toBe("/dir.v1/helper.js");
 });
 
-Deno.test("toFilePath rejects blank names, trailing slashes, and dot segments", () => {
+Deno.test("toFilePath rejects blank names, trailing slashes, empty/dot segments, and invalid dot basenames", () => {
   expect(toFilePath("")).toBeUndefined();
   expect(toFilePath("   ")).toBeUndefined();
   expect(toFilePath("/")).toBeUndefined();
   expect(toFilePath("dir/")).toBeUndefined();
+  expect(toFilePath("//foo")).toBeUndefined();
+  expect(toFilePath("a//b")).toBeUndefined();
   expect(toFilePath(".")).toBeUndefined();
   expect(toFilePath("..")).toBeUndefined();
+  expect(toFilePath("./foo")).toBeUndefined();
+  expect(toFilePath("../foo")).toBeUndefined();
+  expect(toFilePath("a/../b")).toBeUndefined();
   expect(toFilePath("dir/..")).toBeUndefined();
+  expect(toFilePath(".ts")).toBeUndefined();
+  expect(toFilePath("foo.")).toBeUndefined();
 });
 
 Deno.test("getUntitledFileName picks the first unused untitled filename", () => {

@@ -17,7 +17,12 @@ export interface ErrorBoundaryState {
  */
 export class ErrorBoundary extends React.Component<React.PropsWithChildren<ErrorBoundaryProps>, ErrorBoundaryState> {
   static getDerivedStateFromError(error: any): Partial<ErrorBoundaryState> {
-    return { hasError: true, error };
+    return {
+      hasError: true,
+      error,
+      errorInfo: undefined,
+      lastResetHash: undefined,
+    };
   }
 
   static getDerivedStateFromProps(

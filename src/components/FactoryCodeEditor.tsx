@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { type FactoryCodeGenerator, getFactoryCodeGenerator } from "../compiler/index.js";
+import type { AnyCompilerPackageName } from "../compiler/tsgo/tsgoVersion.js";
 import { isTsgo } from "../compiler/tsgo/tsgoVersion.js";
 import type { CompilerState } from "../types/index.js";
 import { Box } from "../utils/index.js";
@@ -13,13 +14,18 @@ export interface FactoryCodeEditorProps {
   theme: "light" | "dark";
 }
 
+interface LoadedGeneratorState {
+  packageName: AnyCompilerPackageName;
+  generator: Box<FactoryCodeGenerator> | false;
+}
+
 export function FactoryCodeEditor(props: FactoryCodeEditorProps) {
-  const [factoryCodeGenerator, setFactoryCodeGenerator] = useState<Box<FactoryCodeGenerator> | false | undefined>();
+  const [loadedState, setLoadedState] = useState<LoadedGeneratorState | undefined>();
   const packageName = props.compiler.packageName;
 
   useEffect(() => {
     let cancelled = false;
-    setFactoryCodeGenerator(undefined);
+    setLoadedState(undefined);
 
     if (isTsgo(packageName)) {
       return; // factory code generation isn't available for tsgo yet
@@ -27,12 +33,12 @@ export function FactoryCodeEditor(props: FactoryCodeEditorProps) {
 
     getFactoryCodeGenerator(packageName).then((factoryCodeGenerator) => {
       if (!cancelled) {
-        setFactoryCodeGenerator(new Box(factoryCodeGenerator));
+        setLoadedState({ packageName, generator: new Box(factoryCodeGenerator) });
       }
     }).catch((err) => {
       console.error(err);
       if (!cancelled) {
-        setFactoryCodeGenerator(false);
+        setLoadedState({ packageName, generator: false });
       }
     });
 
@@ -44,6 +50,7 @@ export function FactoryCodeEditor(props: FactoryCodeEditorProps) {
   if (isTsgo(packageName)) {
     return undefined; // the factory code pane isn't shown for tsgo (see App.tsx)
   }
+  const factoryCodeGenerator = loadedState?.packageName === packageName ? loadedState.generator : undefined;
   if (factoryCodeGenerator == null) {
     return <Spinner />;
   }
@@ -54,17 +61,9 @@ export function FactoryCodeEditor(props: FactoryCodeEditorProps) {
   return (
     <CodeEditor
       id="factoryCodeEditor"
-      text={getText()}
+      text={factoryCodeGenerator.value(props.compiler.api, props.compiler.selectedNode)}
       readOnly
       theme={props.theme}
     />
   );
-
-  function getText() {
-    if (factoryCodeGenerator == null || factoryCodeGenerator === false) {
-      return "";
-    }
-
-    return factoryCodeGenerator.value(props.compiler.api, props.compiler.selectedNode);
-  }
 }

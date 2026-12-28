@@ -21,8 +21,12 @@ export function toFilePath(name: string) {
   if (!name.startsWith("/")) {
     name = "/" + name;
   }
-  const baseName = name.slice(name.lastIndexOf("/") + 1);
-  if (baseName.length === 0 || baseName === "." || baseName === "..") {
+  const segments = name.slice(1).split("/");
+  if (segments.some((segment) => segment.length === 0 || segment === "." || segment === "..")) {
+    return undefined;
+  }
+  const baseName = segments[segments.length - 1];
+  if (baseName.endsWith(".") || baseName.startsWith(".")) {
     return undefined;
   }
   // the file also ought to have an extension in all cases
