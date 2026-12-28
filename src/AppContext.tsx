@@ -31,20 +31,23 @@ export function AppContextProvider({ children }: { children: React.ReactNode }) 
   const [state, dispatch] = useReducer(appReducer, undefined, createInitialState);
 
   useEffect(() => {
-    const mediaQuery = globalThis.matchMedia("(prefers-color-scheme: dark)");
+    const mediaQuery = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+    if (mediaQuery == null) {
+      return;
+    }
     const onChange = () => dispatch(actions.osThemeChange());
     mediaQuery.addEventListener("change", onChange);
     return () => mediaQuery.removeEventListener("change", onChange);
   }, []);
 
   // skip the initial render because initial files came from the URL
-  const hasMountedFilesEffectRef = useRef(false);
+  const lastSavedFilesRef = useRef(state.files);
   useEffect(() => {
-    if (!hasMountedFilesEffectRef.current) {
-      hasMountedFilesEffectRef.current = true;
+    if (state.files === lastSavedFilesRef.current) {
       return;
     }
     const timeoutId = setTimeout(() => {
+      lastSavedFilesRef.current = state.files;
       urlSaver.updateUrl(state.files);
     }, 150);
     return () => clearTimeout(timeoutId);

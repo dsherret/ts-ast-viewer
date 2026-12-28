@@ -191,6 +191,12 @@ Deno.test("should cache reads and not leak mutable cache references", () => {
 
   expect(getCount).toBe(1);
   expect(second.theme).toBe(Theme.Dark);
+
+  const toSave = saver.get();
+  toSave.theme = Theme.Light;
+  saver.set(toSave);
+  toSave.theme = Theme.OS;
+  expect(saver.get().theme).toBe(Theme.Light);
 });
 
 Deno.test("should fall back to default state for non-object JSON values", () => {

@@ -72,8 +72,12 @@ export function appReducer(
       };
     }
     case actionNames.RENAME_FILE: {
-      if (!Object.hasOwn(state.files, action.file) || Object.hasOwn(state.files, action.newFile)) {
-        return state; // missing source or target name is taken — keep the old state
+      if (
+        action.newFile === "__proto__" ||
+        !Object.hasOwn(state.files, action.file) ||
+        Object.hasOwn(state.files, action.newFile)
+      ) {
+        return state; // missing source or unusable/taken target name — keep the old state
       }
 
       // rebuilt in order so the renamed file keeps its place in the tab strip
