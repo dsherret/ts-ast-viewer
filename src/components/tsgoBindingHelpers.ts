@@ -5,12 +5,10 @@ export type BindingCollectionKind = "type" | "symbol" | "signature" | "indexInfo
 export interface BindingCollectionSpec {
   label: string;
   kind: BindingCollectionKind;
-  // deno-lint-ignore no-explicit-any
   load: () => any;
 }
 
 /** Collection specs for a tsgo Type handle (evaluated lazily when the node expands). */
-// deno-lint-ignore no-explicit-any
 export function getTypeCollectionSpecs(api: CompilerApi, checker: any, type: any): BindingCollectionSpec[] {
   const signatureKind = (api as any).SignatureKind;
   return [
@@ -26,19 +24,22 @@ export function getTypeCollectionSpecs(api: CompilerApi, checker: any, type: any
     {
       label: "callSignatures",
       kind: "signature",
-      load: () => callMethod(checker, "getSignaturesOfType", type, signatureKind?.Call),
+      load: () =>
+        signatureKind?.Call == null ? undefined : callMethod(checker, "getSignaturesOfType", type, signatureKind.Call),
     },
     {
       label: "constructSignatures",
       kind: "signature",
-      load: () => callMethod(checker, "getSignaturesOfType", type, signatureKind?.Construct),
+      load: () =>
+        signatureKind?.Construct == null
+          ? undefined
+          : callMethod(checker, "getSignaturesOfType", type, signatureKind.Construct),
     },
     { label: "indexInfos", kind: "indexInfo", load: () => callMethod(checker, "getIndexInfosOfType", type) },
   ];
 }
 
 /** Collection specs for a tsgo Symbol handle (evaluated lazily when the node expands). */
-// deno-lint-ignore no-explicit-any
 export function getSymbolCollectionSpecs(checker: any, symbol: any): BindingCollectionSpec[] {
   return [
     { label: "type", kind: "type", load: () => callMethod(checker, "getTypeOfSymbol", symbol) },
@@ -49,7 +50,6 @@ export function getSymbolCollectionSpecs(checker: any, symbol: any): BindingColl
 }
 
 /** Call an optional method on `target`, binding `this` to `target` and tolerating a throw. */
-// deno-lint-ignore no-explicit-any
 export function callMethod(target: any, methodName: string, ...args: any[]): any {
   const fn = target?.[methodName];
   if (typeof fn !== "function") {

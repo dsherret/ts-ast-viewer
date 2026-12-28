@@ -4,7 +4,7 @@ import { callMethod, getSymbolCollectionSpecs, getTypeCollectionSpecs } from "./
 
 Deno.test("getTypeCollectionSpecs binds `this` when calling Type instance methods", () => {
   const type = new FakeType();
-  const checker = new FakeChecker();
+  const checker = new FakeChecker(type);
   const api = { SignatureKind: { Call: 0, Construct: 1 } } as unknown as CompilerApi;
 
   const specs = getTypeCollectionSpecs(api, checker, type);
@@ -26,7 +26,7 @@ Deno.test("getTypeCollectionSpecs binds `this` when calling Type instance method
 
 Deno.test("getSymbolCollectionSpecs binds `this` when calling Symbol instance methods", () => {
   const symbol = new FakeSymbol();
-  const checker = new FakeChecker();
+  const checker = new FakeChecker(undefined, symbol);
 
   const specs = getSymbolCollectionSpecs(checker, symbol);
   const byLabel = new Map(specs.map((spec) => [spec.label, spec.load()]));
@@ -37,14 +37,38 @@ Deno.test("getSymbolCollectionSpecs binds `this` when calling Symbol instance me
   expect(byLabel.get("exports")).toEqual(new Map([["e", "export"]]));
 });
 
-Deno.test("callMethod returns undefined for missing or throwing methods", () => {
+Deno.test("callMethod returns undefined for missing, non-function, or throwing methods and forwards args", () => {
   expect(callMethod(undefined, "missing")).toBeUndefined();
-  expect(callMethod({}, "missing")).toBeUndefined();
+  expect(callMethod(null, "missing")).toBeUndefined();
+  expect(callMethod({ notFn: 42 }, "notFn")).toBeUndefined();
   expect(callMethod({
     boom() {
       throw new Error("fail");
     },
   }, "boom")).toBeUndefined();
+  expect(callMethod(
+    {
+      prefix: "x",
+      join(a: string, b: number) {
+        return `${this.prefix}:${a}:${b}`;
+      },
+    },
+    "join",
+    "y",
+    2,
+  )).toBe("x:y:2");
+});
+
+Deno.test("getTypeCollectionSpecs skips signature queries when SignatureKind is absent", () => {
+  const type = new FakeType();
+  const checker = new FakeChecker(type);
+  const api = {} as unknown as CompilerApi;
+
+  const specs = getTypeCollectionSpecs(api, checker, type);
+  const byLabel = new Map(specs.map((spec) => [spec.label, spec.load()]));
+
+  expect(byLabel.get("callSignatures")).toBeUndefined();
+  expect(byLabel.get("constructSignatures")).toBeUndefined();
 });
 
 class FakeType {
@@ -115,33 +139,41 @@ class FakeSymbol {
 class FakeChecker {
   private readonly marker = "ok";
 
-  getApparentType() {
+  constructor(private readonly expectedType?: FakeType, private readonly expectedSymbol?: FakeSymbol) {}
+
+  getApparentType(type: unknown) {
     this.assertBound();
+    expect(type).toBe(this.expectedType);
     return "apparent";
   }
 
-  getPropertiesOfType() {
+  getPropertiesOfType(type: unknown) {
     this.assertBound();
+    expect(type).toBe(this.expectedType);
     return ["prop"];
   }
 
-  getTypeArguments() {
+  getTypeArguments(type: unknown) {
     this.assertBound();
+    expect(type).toBe(this.expectedType);
     return ["arg"];
   }
 
-  getSignaturesOfType(_type: unknown, kind: number) {
+  getSignaturesOfType(type: unknown, kind: number) {
     this.assertBound();
+    expect(type).toBe(this.expectedType);
     return [`sig:${kind}`];
   }
 
-  getIndexInfosOfType() {
+  getIndexInfosOfType(type: unknown) {
     this.assertBound();
+    expect(type).toBe(this.expectedType);
     return ["indexInfo"];
   }
 
-  getTypeOfSymbol() {
+  getTypeOfSymbol(symbol: unknown) {
     this.assertBound();
+    expect(symbol).toBe(this.expectedSymbol);
     return "symbolType";
   }
 
