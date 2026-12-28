@@ -75,6 +75,10 @@ export function Options(props: OptionsProps) {
   }
 
   function getScriptTarget() {
+    // tsgo doesn't accept a script target option
+    if (isTsgo(props.options.compilerPackageName)) {
+      return undefined;
+    }
     const { api } = props;
     if (api == null) {
       return undefined;

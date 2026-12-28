@@ -429,14 +429,14 @@ export class Client {
 
     apiRequest<T>(method: string, params?: unknown): T {
         const start = performance.now();
-        const result = this.session.requestSync(method, JSON.stringify(params));
+        const result = this.session.requestSync(method, JSON.stringify(params) ?? "");
         this.recordTiming(method, start);
         return result.length ? JSON.parse(result) as T : undefined as unknown as T;
     }
 
     apiRequestBinary(method: string, params?: unknown): Uint8Array | undefined {
         const start = performance.now();
-        const result = this.session.requestBinarySync(method, this.encoder.encode(JSON.stringify(params)));
+        const result = this.session.requestBinarySync(method, this.encoder.encode(JSON.stringify(params) ?? ""));
         this.recordTiming(method, start);
         return result.length === 0 ? undefined : result;
     }
