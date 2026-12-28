@@ -8,7 +8,6 @@ import {
   getStartSafe,
   type Node,
   type PublicApiInfo,
-  type Signature,
   type SourceFile,
   type Symbol,
   type Type,
@@ -20,6 +19,17 @@ import { enumUtils, getSyntaxKindName } from "../utils/index.js";
 import { ErrorBoundary } from "./ErrorBoundary.js";
 import { FlowNodeGraph } from "./FlowNodeGraph.js";
 import { LazyTreeView } from "./LazyTreeView.js";
+import {
+  getOrReturnError,
+  isCommentRange,
+  isFlowNode,
+  isMap,
+  isTsNode,
+  isTsSignature,
+  isTsSymbol,
+  isTsType,
+  isTypeMapper,
+} from "./propertiesViewerHelpers.js";
 import { Spinner } from "./Spinner.js";
 import { ToolTippedText } from "./ToolTippedText.js";
 import { TsgoBindingViewer } from "./TsgoBindingViewer.js";
@@ -37,6 +47,7 @@ export function PropertiesViewer(props: PropertiesViewerProps) {
   const [publicApiInfo, setPublicApiInfo] = useState<PublicApiInfo | false | undefined>(undefined);
 
   useEffect(() => {
+    let cancelled = false;
     setPublicApiInfo(undefined);
 
     // tsgo has no generated publicApiInfo yet; render properties without it
@@ -46,11 +57,19 @@ export function PropertiesViewer(props: PropertiesViewerProps) {
     }
 
     getPublicApiInfo(props.compiler.packageName).then((publicApiInfo) => {
-      setPublicApiInfo(publicApiInfo);
+      if (!cancelled) {
+        setPublicApiInfo(publicApiInfo);
+      }
     }).catch((err) => {
       console.error(err);
-      setPublicApiInfo(false);
+      if (!cancelled) {
+        setPublicApiInfo(false);
+      }
     });
+
+    return () => {
+      cancelled = true;
+    };
   }, [props.compiler.packageName]);
 
   const { selectedNode, sourceFile, bindingEnabled, bindingTools } = props;
@@ -254,14 +273,6 @@ function hasMethod(obj: unknown, name: string): boolean {
   return typeof (obj as Record<string, unknown>)[name] === "function";
 }
 
-function getOrReturnError<T>(getFunc: () => T): T | string {
-  try {
-    return getFunc();
-  } catch (err) {
-    return JSON.stringify(err);
-  }
-}
-
 function getTreeView(context: Context, obj: any, label: string) {
   return <LazyTreeView nodeLabel={label} defaultCollapsed={false} getChildren={() => getProperties(context, obj)} />;
 }
@@ -385,6 +396,15 @@ function getCustomValueDiv(context: Context, key: string, value: any, parent: an
           return getEnumFlagElement(context.api.ModifierFlags, value);
       }
     }
+    if (isCommentRange(context.api, parent)) {
+      switch (key) {
+        case "kind":
+          return `${value} (SyntaxKind.${getSyntaxKindName(context.api, value)})`;
+        case "pos":
+        case "end":
+          return getPositionElement(context.sourceFile, value);
+      }
+    }
     if (isTsType(parent) && key === "objectFlags") {
       return getEnumFlagElement(context.api.ObjectFlags, value);
     }
@@ -398,8 +418,9 @@ function getCustomValueDiv(context: Context, key: string, value: any, parent: an
     if (key === "checkFlags" && typeof value === "number") {
       return getEnumFlagElement(context.api.CheckFlags, value);
     }
-    if (key === "kind" && typeof value === "number") {
-      return getEnumFlagElement(context.api.TypeMapKind, value);
+    if (isTypeMapper(parent) && key === "kind" && typeof value === "number") {
+      const name = enumUtils.getEnumMemberName(context.api.TypeMapKind, value);
+      return name == null ? value.toString() : `${value} (TypeMapKind.${name})`;
     }
     if (isFlowNode(parent) && key === "flags") {
       return getEnumFlagElement(context.api.FlowFlags, value);
@@ -417,9 +438,9 @@ function getNodeDiv(context: Context, key: string, value: Node) {
   );
 }
 
-function getTextDiv(key: string | undefined, value: string | JSX.Element) {
+function getTextDiv(key: string | undefined, value: string | JSX.Element, reactKey?: string | number) {
   return (
-    <div className="text" key={key} data-name={key}>
+    <div className="text" key={reactKey ?? key} data-name={key}>
       {key == null ? undefined : <div className="key">{key}:</div>}
       <div className="value">{value}</div>
     </div>
@@ -430,14 +451,20 @@ function getTreeNode(context: Context, value: any, key?: string, index?: number)
   const labelName = getLabelName(context, value);
   key = getKey();
 
+  if (value === null) {
+    return getTextDiv(key, "null", index);
+  }
+  if (value === undefined) {
+    return getTextDiv(key, "undefined", index);
+  }
   if (typeof value === "string") {
-    return getTextDiv(key, `"${value}"`);
+    return getTextDiv(key, `"${value}"`, index);
   }
   if (typeof value === "number") {
-    return getTextDiv(key, value.toString());
+    return getTextDiv(key, value.toString(), index);
   }
   if (typeof value === "boolean") {
-    return getTextDiv(key, value.toString());
+    return getTextDiv(key, value.toString(), index);
   }
   return (
     <LazyTreeView
@@ -452,7 +479,7 @@ function getTreeNode(context: Context, value: any, key?: string, index?: number)
     if (key == null) {
       return labelName;
     } else if (labelName != null) {
-      return `${key}: ${getLabelName(context, value)}`;
+      return `${key}: ${labelName}`;
     }
     return key;
   }
@@ -554,35 +581,6 @@ function getKeyPermission(context: Context, obj: any, key: string): true | false
     }
     return publicApiProperties.has(key) ? true : "internal";
   }
-}
-
-function isMap(value: any): value is ReadonlyMap<string, unknown> {
-  return typeof value.keys === "function" &&
-    typeof value.values === "function";
-}
-
-function isTsNode(value: any): value is Node {
-  return typeof (value as Node).kind === "number" && typeof (value as Node).flags === "number";
-}
-
-function isTsType(value: any): value is Type {
-  return (value as Type).getBaseTypes != null;
-}
-
-function isTsSymbol(value: any): value is Symbol {
-  return (value as Symbol).getDeclarations != null;
-}
-
-function isTsSignature(value: any): value is Signature {
-  if (value.declaration == null) {
-    return false;
-  }
-  return isTsNode(value.declaration);
-}
-
-function isFlowNode(value: any): value is FlowNode {
-  // TODO: FlowStart does not have antecedent(s)
-  return value.antecedents != null || value.antecedent != null;
 }
 
 function getEnumFlagElement(enumObj: any, value: number) {
