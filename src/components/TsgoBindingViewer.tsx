@@ -185,6 +185,12 @@ function renderSignature(): JSX.Element {
 const HIDDEN_KEYS = new Set([
   "objectRegistry",
   "canonicalProject",
+  "storage",
+  "reference",
+  "declarationHandles",
+  "valueDeclarationHandle",
+  "declarationsCache",
+  "valueDeclarationCache",
   "membersCache",
   "exportsCache",
   "checker",
@@ -193,12 +199,20 @@ const HIDDEN_KEYS = new Set([
   "target",
   "freshType",
   "regularType",
+  "origin",
+  "thisType",
+  "conditionalRootNode",
+  "labeledElementDeclarations",
   "objectType",
   "indexType",
   "checkType",
   "extendsType",
   "baseType",
   "substConstraint",
+  "typeParameter",
+  "constraintType",
+  "nameType",
+  "templateType",
   "typeParameters",
   "outerTypeParameters",
   "localTypeParameters",
@@ -210,12 +224,15 @@ const HIDDEN_KEYS = new Set([
   // lazily filled caches on the type proxy — `false` until fetched, and afterwards a
   // duplicate of what the collections already show
   "apparentType",
+  "reducedType",
+  "tupleType",
   "apparentProperties",
   "properties",
   "callSignatures",
   "constructSignatures",
   "indexInfos",
   "baseTypes",
+  "types",
   "stringIndexType",
   "numberIndexType",
   "constraint",
@@ -225,12 +242,23 @@ const HIDDEN_KEYS = new Set([
   "falseType",
 ]);
 
+// prototype getters on Symbol in TypeScript 7.1+ (own properties in 7.0.x)
+const SYMBOL_EXTRA_KEYS = ["id", "declarations", "valueDeclaration"];
+
 function ObjectFields(props: { api: CompilerApi; obj: any; kind: "type" | "symbol"; showInternals: boolean }) {
   return <>{syncFields(props.api, props.obj, props.kind, props.showInternals)}</>;
 }
 
 function syncFields(api: CompilerApi, obj: any, kind: "type" | "symbol", showInternals: boolean): JSX.Element[] {
-  return Object.keys(obj)
+  const keys = Object.keys(obj);
+  if (kind === "symbol") {
+    for (const extraKey of SYMBOL_EXTRA_KEYS) {
+      if (extraKey in obj && !keys.includes(extraKey)) {
+        keys.push(extraKey);
+      }
+    }
+  }
+  return keys
     .filter((key) => !HIDDEN_KEYS.has(key) && typeof obj[key] !== "function")
     // treat underscore-prefixed fields as internal (hidden unless "Show internals")
     .filter((key) => showInternals || !key.startsWith("_"))

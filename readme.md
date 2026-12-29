@@ -12,11 +12,11 @@ Install [Deno](https://deno.com).
 # install packages
 deno install
 
-# build the TypeScript 7.0+ (tsgo) wasms + vendored clients from typescript-go: one
-# from the latest release tag, one from main (the nightly). Required for
-# `deno task check` and for the 7.0+ versions in the app. Needs Go and git; the
-# outputs are gitignored. Add `--wasm-only=nightly` to build just one of the wasms
-# (each takes a few minutes), or `--skip-wasm` for the clients alone.
+# prepare the TypeScript 7.0+ (tsgo) wasms + vendored clients: 7.1+ releases and
+# nightly from npm, plus 7.0.2 from microsoft/typescript-go. Required for
+# `deno task check` and for the 7.0+ versions in the app. Outputs are gitignored.
+# Go is only required when building the 7.0.2 wasm; use `--wasm-only=7.1.2,nightly`
+# for npm-provided wasms without Go, or `--skip-wasm` for the clients alone.
 deno task buildTsgo
 
 # run locally

@@ -1,16 +1,25 @@
-// Adapts the tsgo API to a `CompilerApi` + a materialized `SourceFile` for the app.
-// Booting the wasm is async (it instantiates the module), so this runs in the AppContext
-// effect rather than the reducer — but everything after that is synchronous, including
-// the checker, because the wasm is a reactor driven by plain function calls (see
-// tsgoWasmSession.ts). The tree walks only via `forEachChild` (tsgo nodes have no
-// `getChildren`). A single session stays resident across edits — each edit rewrites the
-// changed files in the reactor's in-memory FS and re-parses. The enums and the client
-// come from the selected build's vendored copy (see tsgoVendor.ts).
-import type { TsgoSourceFile, TsgoVendor } from "./tsgoVendor.ts";
-import { getTsgoBuild, type TsgoBuild, type TsgoPackageName } from "./tsgoVersion.ts";
-import type { TsgoWasmSession } from "./tsgoWasmSession.ts";
+// Adapts the TypeScript 7.0+ wasm API to a `CompilerApi` + a materialized `SourceFile`
+// for the app. Booting the wasm is async (it instantiates the module), so this runs in
+// the AppContext effect rather than the reducer — everything after that is synchronous,
+// including the checker, because the wasm is a reactor driven by plain function calls.
+// A single session stays resident across edits — each edit updates changed files in the
+// reactor's in-memory FS and re-parses. The enums and client come from the selected
+// build's vendored copy (see tsgoVendor.ts).
 import type { BindingTools } from "../../types/index.js";
 import type { CompilerApi } from "../CompilerApi.ts";
+import type {
+  TsgoLegacyApi,
+  TsgoLegacyVendor,
+  TsgoSourceFile,
+  TsgoVendor,
+  TsgoWasmApi,
+  TsgoWasmSnapshot,
+  TsgoWasmSnapshotParams,
+  TsgoWasmTransport,
+  TsgoWasmVendor,
+} from "./tsgoVendor.ts";
+import { getTsgoBuild, type TsgoBuild, type TsgoPackageName } from "./tsgoVersion.ts";
+import type { TsgoWasmSession } from "./tsgoWasmSession.ts";
 
 export interface TsgoSourceFileResult {
   api: CompilerApi;
@@ -24,6 +33,12 @@ export interface TsgoUpdateOptions {
   files: Record<string, string>;
   /** The file to materialize and view (a key of `files`); imports resolve to the rest. */
   currentFile: string;
+}
+
+/** A resident tsgo session backing the app's set of files. */
+export interface TsgoSession {
+  update(options: TsgoUpdateOptions): TsgoSourceFileResult;
+  dispose(): void;
 }
 
 let residentSession: { build: TsgoBuild; session: Promise<TsgoSession> } | undefined;
@@ -59,6 +74,51 @@ export function disposeTsgoSession(): void {
   resident?.session.then((s) => s.dispose()).catch(() => {});
 }
 
+/** Boot a resident session from an already-compiled wasm module and its vendored client. */
+export async function createTsgoSession(
+  wasmModule: WebAssembly.Module,
+  build: TsgoBuild,
+  vendor: TsgoVendor,
+): Promise<TsgoSession> {
+  if (build.kind === "ts-wasm") {
+    const wasmVendor = vendor as TsgoWasmVendor;
+    const instance = await wasmVendor.instantiateWasm(wasmModule);
+    const transport = new wasmVendor.WasmTransport({ instance, cwd: "/" });
+    return new WasmTsgoSession(transport, build, wasmVendor);
+  }
+
+  const { createTsgoWasmSession } = await import("./tsgoWasmSession.ts");
+  // the one await that has to exist: V8 refuses synchronous instantiation of a module
+  // this size on the main thread (see tsgoWasmSession.ts)
+  const wasm = await createTsgoWasmSession({ wasmModule, cwd: "/" });
+  return new LegacyTsgoSession(wasm, build, vendor as TsgoLegacyVendor);
+}
+
+/** A `CompilerApi` backed by a build's vendored TSGO enums — enough to render the tree. */
+export function createTsgoCompilerApi(vendor: TsgoVendor, build: TsgoBuild): CompilerApi {
+  return {
+    SyntaxKind: vendor.SyntaxKind,
+    ModifierFlags: vendor.ModifierFlags,
+    NodeFlags: vendor.NodeFlags,
+    ScriptKind: vendor.ScriptKind,
+    ScriptTarget: vendor.ScriptTarget,
+    // enums used to decode Type/Symbol flags in the properties panel
+    TypeFlags: vendor.TypeFlags,
+    ObjectFlags: vendor.ObjectFlags,
+    SymbolFlags: vendor.SymbolFlags,
+    ElementFlags: vendor.ElementFlags,
+    SignatureKind: vendor.SignatureKind,
+    forEachChild: ((node: any, cbNode: any, cbNodes: any) => node.forEachChild(cbNode, cbNodes)) as any,
+    version: build.version,
+    // each build gets its own key, so caches derived from the api (ex. syntax kind
+    // names, which differ across releases) never mix
+    tsAstViewer: {
+      packageName: build.packageName as any,
+      cachedSourceFiles: {},
+    },
+  } as unknown as CompilerApi;
+}
+
 /** Tear down `session`, unless a newer one has since taken its place. */
 function disposeSession(session: Promise<TsgoSession>): void {
   if (residentSession?.session === session) {
@@ -68,26 +128,95 @@ function disposeSession(session: Promise<TsgoSession>): void {
 
 async function createResidentSession(build: TsgoBuild): Promise<TsgoSession> {
   const { getTsgoWasmModule } = await import("./loadTsgoWasm.ts");
-  const { createTsgoWasmSession } = await import("./tsgoWasmSession.ts");
   const [vendor, wasmModule] = await Promise.all([build.importVendor(), getTsgoWasmModule(build)]);
-  // the one await that has to exist: V8 refuses synchronous instantiation of a module
-  // this size on the main thread (see tsgoWasmSession.ts)
-  const wasm = await createTsgoWasmSession({ wasmModule, cwd: "/" });
-  return new TsgoSession(wasm, build, vendor);
+  return await createTsgoSession(wasmModule, build, vendor);
 }
 
-/** A resident tsgo session backing the app's set of files. */
-export class TsgoSession {
+/** Session backed by TypeScript 7.1+'s official `typescript/wasm` + `typescript/sync`. */
+class WasmTsgoSession implements TsgoSession {
   private openFile: string | undefined;
   private files = new Map<string, string>();
-  private readonly api: InstanceType<TsgoVendor["API"]>;
+  private snapshot: TsgoWasmSnapshot | undefined;
+  private readonly api: TsgoWasmApi;
+
+  constructor(
+    private readonly transport: TsgoWasmTransport,
+    private readonly build: TsgoBuild,
+    private readonly vendor: TsgoWasmVendor,
+  ) {
+    this.api = new vendor.API({ transport });
+  }
+
+  dispose(): void {
+    try {
+      this.snapshot?.dispose();
+    } finally {
+      this.snapshot = undefined;
+      this.api.close();
+    }
+  }
+
+  update({ files, currentFile }: TsgoUpdateOptions): TsgoSourceFileResult {
+    const created: string[] = [];
+    const changed: string[] = [];
+    const deleted: string[] = [];
+    for (const [path, content] of Object.entries(files)) {
+      if (!this.files.has(path)) {
+        this.transport.setFile(path, content);
+        created.push(path);
+      } else if (this.files.get(path) !== content) {
+        this.transport.setFile(path, content);
+        changed.push(path);
+      }
+    }
+    for (const path of this.files.keys()) {
+      if (!(path in files)) {
+        this.transport.removeFile(path);
+        deleted.push(path);
+      }
+    }
+    this.files = new Map(Object.entries(files));
+
+    // closing and reopening the active file forces the snapshot to re-read its updated
+    // contents from the in-memory filesystem instead of keeping the previous open overlay
+    const params: TsgoWasmSnapshotParams = {
+      openFiles: [currentFile],
+      fileNotifications: { changed, created, deleted },
+    };
+    if (this.openFile != null) {
+      params.closeFiles = [this.openFile];
+    }
+    this.openFile = currentFile;
+
+    const nextSnapshot = this.snapshot == null ? this.api.createSnapshot(params) : this.snapshot.update(params);
+    this.snapshot?.dispose();
+    this.snapshot = nextSnapshot;
+
+    const project = nextSnapshot.getDefaultProjectForFile(currentFile);
+    if (project == null) throw new Error(`tsgo returned no project for ${currentFile}`);
+    const sourceFile = project.program.getSourceFile(currentFile);
+    if (sourceFile == null) throw new Error(`tsgo returned no source file for ${currentFile}`);
+
+    return {
+      api: createTsgoCompilerApi(this.vendor, this.build),
+      sourceFile,
+      bindingTools: { program: project.program as never, typeChecker: project.checker as never },
+    };
+  }
+}
+
+/** Session backed by TypeScript 7.0.x's custom Go reactor (`scripts/tsgoReactor/main.go`). */
+class LegacyTsgoSession implements TsgoSession {
+  private openFile: string | undefined;
+  private files = new Map<string, string>();
+  private readonly api: TsgoLegacyApi;
 
   constructor(
     private readonly wasm: TsgoWasmSession,
     private readonly build: TsgoBuild,
-    private readonly vendor: TsgoVendor,
+    private readonly vendor: TsgoLegacyVendor,
   ) {
-    this.api = new vendor.API({ session: wasm } as never);
+    this.api = new vendor.API({ session: wasm });
   }
 
   dispose(): void {
@@ -137,29 +266,4 @@ export class TsgoSession {
       bindingTools: { program: project.program as never, typeChecker: project.checker as never },
     };
   }
-}
-
-/** A `CompilerApi` backed by a build's vendored TSGO enums — enough to render the tree. */
-export function createTsgoCompilerApi(vendor: TsgoVendor, build: TsgoBuild): CompilerApi {
-  return {
-    SyntaxKind: vendor.SyntaxKind,
-    ModifierFlags: vendor.ModifierFlags,
-    NodeFlags: vendor.NodeFlags,
-    ScriptKind: vendor.ScriptKind,
-    ScriptTarget: vendor.ScriptTarget,
-    // enums used to decode Type/Symbol flags in the properties panel
-    TypeFlags: vendor.TypeFlags,
-    ObjectFlags: vendor.ObjectFlags,
-    SymbolFlags: vendor.SymbolFlags,
-    ElementFlags: vendor.ElementFlags,
-    SignatureKind: vendor.SignatureKind,
-    forEachChild: ((node: any, cbNode: any, cbNodes: any) => node.forEachChild(cbNode, cbNodes)) as any,
-    version: build.version,
-    // each build gets its own key, so caches derived from the api (ex. syntax kind
-    // names, which differ between the release and the nightly) never mix
-    tsAstViewer: {
-      packageName: build.packageName as any,
-      cachedSourceFiles: {},
-    },
-  } as unknown as CompilerApi;
 }
