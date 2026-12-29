@@ -30,7 +30,8 @@ export function getDescendantAtRange(
           return;
         }
 
-        const isEndOfFileToken = child.kind === syntaxKinds.EndOfFileToken;
+        // TypeScript 7.x names this enum member `EndOfFile` instead of `EndOfFileToken`
+        const isEndOfFileToken = child.kind === (syntaxKinds.EndOfFileToken ?? (syntaxKinds as any).EndOfFile);
         const hasSameStart = bestMatch.start === childStart && range[0] === childStart;
         if (!isEndOfFileToken && !hasSameStart) {
           bestMatch = { node: child, start: childStart };

@@ -1,6 +1,6 @@
-// Shared plumbing for the tsgo tests, which run each selectable build (nightly, stable)
-// against the wasm it was built with. Both wasms are gitignored build outputs, so a test
-// skips when its build hasn't been made yet (`deno task buildTsgo`).
+// Shared plumbing for the tsgo tests, which run each selectable 7.0+ build against the
+// wasm it was built with. The wasms are gitignored build outputs, so a test skips when
+// its build hasn't been made yet (`deno task buildTsgo`).
 import * as path from "node:path";
 import type { TsgoBuild } from "./tsgoVersion.ts";
 

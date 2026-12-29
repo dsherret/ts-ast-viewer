@@ -1,7 +1,12 @@
 import type React from "react";
 import { useRef, useState } from "react";
 import type { CompilerApi, ScriptTarget } from "../compiler/index.js";
-import { type AnyCompilerPackageName, appCompilerVersions, isTsgo } from "../compiler/tsgo/tsgoVersion.js";
+import {
+  type AnyCompilerPackageName,
+  appCompilerVersions,
+  getTsgoBuild,
+  isTsgo,
+} from "../compiler/tsgo/tsgoVersion.js";
 import { useOnClickOutside } from "../hooks/index.js";
 import type { OptionsState } from "../types/index.js";
 import { type Theme, TreeMode } from "../types/index.js";
@@ -57,8 +62,10 @@ export function Options(props: OptionsProps) {
   }
 
   function getTreeMode() {
-    // tsgo nodes only support forEachChild (no getChildren), so there's nothing to choose
-    if (isTsgo(props.options.compilerPackageName)) {
+    // 7.0.x tsgo nodes only support forEachChild (no getChildren), so there's nothing to choose
+    if (
+      isTsgo(props.options.compilerPackageName) && !getTsgoBuild(props.options.compilerPackageName).supportsGetChildren
+    ) {
       return undefined;
     }
     const selection = (
